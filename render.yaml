@@ -17,7 +17,7 @@ services:
     healthCheckPath: /api/health
     # Runs before each new version goes live: database changes + default roles, tiers, settings,
     # first super admin, and (only if SEED_DEMO=1) the demo data.
-    preDeployCommand: python manage.py migrate --noinput && python manage.py bootstrap
+    preDeployCommand: python manage.py predeploy
     autoDeploy: true            # every push to main redeploys
     numInstances: 1
     # Autoscaling (needs a Render Professional workspace). Uncomment to use instead of numInstances:
