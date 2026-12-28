@@ -1,0 +1,92 @@
+# Deploy to Render
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/jeremiahng11/fooddistro)
+
+The button (or the steps below) reads `render.yaml` and creates everything for you: the web app, PostgreSQL and Redis, all in Singapore and wired together.
+
+## 1. Create the Blueprint (about 2 minutes)
+
+1. Sign in at [dashboard.render.com](https://dashboard.render.com). If GitHub isn't connected yet: **Account Settings → Git Providers → Connect GitHub**, and give Render access to `jeremiahng11/fooddistro`.
+2. Click **New → Blueprint**.
+3. Pick the **fooddistro** repo, branch `main`. Render shows the plan: `fooddistro` (web), `fooddistro-db` (Postgres), `fooddistro-cache` (Key Value).
+4. Give the Blueprint a name (e.g. `fooddistro`) and fill in the prompted values:
+
+   | Variable | What to enter |
+   |---|---|
+   | `ADMIN_EMAIL` | Your login for the Admin Console, e.g. `jeremiah@yourcompany.com` |
+   | `ADMIN_PASSWORD` | A strong password (8+ characters). You can change it after signing in. |
+   | `GOOGLE_CLIENT_ID` | Leave empty for now (step 4 adds it) |
+
+5. Click **Deploy Blueprint**.
+
+## 2. Wait for the first deploy (about 5–8 minutes)
+
+Render builds the Docker image (React PWA + Django), creates the database, runs the database migrations and `bootstrap` (default admin roles, price tiers, settings, your super admin account), then starts the app. It's live when the web service shows **Live** with a green dot.
+
+Your URL is shown at the top of the `fooddistro` service, e.g. `https://fooddistro.onrender.com`:
+
+| Portal | Address |
+|---|---|
+| Webstore | `https://fooddistro.onrender.com/` |
+| Partner Portal | `https://fooddistro.onrender.com/partner` |
+| Admin Console | `https://fooddistro.onrender.com/admin` |
+| Health check | `https://fooddistro.onrender.com/api/health` → `{"ok": true}` |
+
+## 3. First sign-in and set-up
+
+1. Open `/admin` and sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD`.
+2. **Settings**: brand name, delivery fees, GST/SST, wallet top-up limits, approval threshold.
+3. **Pickup locations**: add your warehouse(s). Tick **Delivery hub** on one warehouse per country (SG / MY), or delivery is unavailable there.
+4. **Categories**, then **Items & variations** (prices in SGD and/or MYR, tick where each item is sold).
+5. **Stock & movements / Scan in / out**: put opening stock in. Items with no stock show as out of stock.
+6. **B2B resellers → New reseller**: creates the reseller and their first Partner Portal login. To make their shop a pickup point, add it under **Pickup locations → Add reseller store**.
+7. **Admins & roles**: invite your team.
+
+**Want to look around with sample data first?** In the `fooddistro` service go to **Environment**, set `SEED_DEMO` to `1`, save (it redeploys). Demo products, locations, resellers, customers and orders appear; all demo accounts use the password `Demo#2026!` (see README). Set it back to `0` afterwards. Use demo data only on a trial setup, not on the database you'll run the business on.
+
+## 4. Turn on Google sign-in for customers (optional)
+
+1. [Google Cloud Console](https://console.cloud.google.com/apis/credentials) → **Create credentials → OAuth client ID** → Application type **Web application**. (If asked, set up the OAuth consent screen first: External, app name, support email.)
+2. **Authorized JavaScript origins**: add `https://fooddistro.onrender.com` (and your custom domain later). No redirect URI is needed.
+3. Copy the **Client ID**. In Render: `fooddistro` → **Environment** → `GOOGLE_CLIENT_ID` → paste → **Save, rebuild and deploy**.
+4. The **Continue with Google** button now appears on the webstore sign-in and sign-up pages.
+
+## 5. Custom domain (optional)
+
+1. `fooddistro` → **Settings → Custom Domains → Add**, e.g. `shop.yourdomain.com`.
+2. Add the DNS record Render shows (CNAME to `fooddistro.onrender.com`) at your DNS provider. Render issues the HTTPS certificate automatically.
+3. **Environment** → `ALLOWED_HOSTS` → `shop.yourdomain.com` (comma-separate several) → save.
+4. If you use Google sign-in, add the new domain to the Google OAuth client's JavaScript origins.
+
+## 6. Install as an app (PWA)
+
+- **Android / Chrome**: open the webstore → menu → **Install app**.
+- **iPhone / Safari**: Share → **Add to Home Screen**.
+
+## Everyday operations
+
+- **Updates**: every push to `main` on GitHub redeploys automatically. Database changes run before the new version goes live, and the old version keeps serving until the new one passes its health check.
+- **Logs**: `fooddistro` → **Logs**.
+- **Shell** (admin commands): `fooddistro` → **Shell**, e.g. `python manage.py createsuperuser`.
+- **Backups**: `fooddistro-db` → **Recovery** (paid Postgres plans include point-in-time recovery).
+- **More capacity**: `fooddistro` → **Settings → Instance Type → Pro** (2 CPU), and/or raise `WEB_CONCURRENCY` to 4–6. Keep `WEB_CONCURRENCY × DB_POOL_MAX × instances` under the database's connection limit.
+
+## Cost (Render list prices, check render.com/pricing)
+
+| Resource | Plan |
+|---|---|
+| Web service | Standard |
+| PostgreSQL | Basic-1GB |
+| Key Value | Starter |
+
+To save money on a trial, change the plans in `render.yaml` to `starter` (web) and `basic-256mb` (database) before creating the Blueprint. It works the same but handles fewer users at once.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| Deploy fails at "pre-deploy" | Open the deploy's logs. Usually a database connection issue during the very first deploy; click **Manual Deploy → Deploy latest commit**. |
+| "Bad Request (400)" on a custom domain | Add the domain to `ALLOWED_HOSTS`. |
+| Can't sign in to `/admin` | `ADMIN_EMAIL`/`ADMIN_PASSWORD` only create the account on the first deploy. To reset: Shell → `python manage.py changepassword you@example.com`. |
+| Google button missing | `GOOGLE_CLIENT_ID` empty, or the site's address isn't in the Google client's JavaScript origins. |
+| Delivery says "not available in this country" | Tick **Delivery hub** on a warehouse in that country (Admin → Pickup locations). |

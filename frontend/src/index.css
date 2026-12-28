@@ -1,0 +1,31 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --color-brand-950: #0E2A1B;
+  --color-brand-900: #14532D;
+  --color-brand-800: #166534;
+  --color-brand-700: #15803D;
+  --color-brand-600: #16A34A;
+  --color-brand-500: #22A05A;
+  --color-brand-100: #DCF2E3;
+  --color-brand-50: #F0F9F3;
+  --color-ink: #15231B;
+  --color-mut: #6B7B71;
+  --color-line: #E6EAE6;
+  --color-canvas: #F6F7F4;
+}
+
+html, body, #root { min-height: 100%; }
+body { color: var(--color-ink); -webkit-font-smoothing: antialiased; font-feature-settings: "cv11", "ss01"; }
+.emoji { font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; line-height: 1; }
+.tabular { font-variant-numeric: tabular-nums; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
+input[type=number]::-webkit-inner-spin-button { opacity: 1; }
+.safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+
+@keyframes slide-up { from { transform: translateY(16px); opacity: 0 } to { transform: none; opacity: 1 } }
+@keyframes fade-in { from { opacity: 0 } to { opacity: 1 } }
+.anim-up { animation: slide-up .18s ease-out; }
+.anim-fade { animation: fade-in .15s ease-out; }

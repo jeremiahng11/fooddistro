@@ -1,0 +1,75 @@
+# Render Blueprint — one-click deploy of the whole stack.
+# Render Dashboard > New > Blueprint > select jeremiahng11/fooddistro. See DEPLOY.md for the steps.
+#
+# Creates (all in Singapore):
+#   fooddistro        web service: Docker image with the Django API + React PWA
+#   fooddistro-db     PostgreSQL 16
+#   fooddistro-cache  Key Value (Redis) for caching and rate limits
+
+services:
+  - type: web
+    name: fooddistro
+    runtime: docker
+    plan: standard              # 1 CPU, handles the 200-concurrent-user test. "pro" = 2 CPU for bigger peaks.
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    # Runs before each new version goes live: database changes + default roles, tiers, settings,
+    # first super admin, and (only if SEED_DEMO=1) the demo data.
+    preDeployCommand: python manage.py migrate --noinput && python manage.py bootstrap
+    autoDeploy: true            # every push to main redeploys
+    numInstances: 1
+    # Autoscaling (needs a Render Professional workspace). Uncomment to use instead of numInstances:
+    # scaling:
+    #   minInstances: 1
+    #   maxInstances: 3
+    #   targetCPUPercent: 70
+    envVars:
+      # ---- you fill these in when you create the Blueprint ----
+      - key: ADMIN_EMAIL          # first super admin login for /admin
+        sync: false
+      - key: ADMIN_PASSWORD       # min 8 characters; change it after first sign-in
+        sync: false
+      - key: GOOGLE_CLIENT_ID     # optional: customer Google sign-in. Leave empty to hide the button.
+        sync: false
+      # ---- preset, change any time under Environment ----
+      - key: SEED_DEMO            # "1" = load demo products, locations, resellers & orders on first deploy
+        value: "0"
+      - key: ALLOWED_HOSTS        # extra hostnames, e.g. shop.yourdomain.com (the .onrender.com host is automatic)
+        value: localhost
+      - key: WEB_CONCURRENCY      # gunicorn worker processes
+        value: "3"
+      - key: GUNICORN_THREADS     # threads per worker -> 3 x 8 = 24 requests in flight
+        value: "8"
+      - key: DB_POOL_MAX          # DB connections per worker -> 3 x 8 = 24 per instance
+        value: "8"
+      - key: DEBUG
+        value: "0"
+      # ---- generated / wired automatically ----
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: fooddistro-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: fooddistro-cache
+          property: connectionString
+
+  - type: keyvalue
+    name: fooddistro-cache
+    plan: starter
+    region: singapore
+    maxmemoryPolicy: allkeys-lru
+    ipAllowList: []             # private: only your Render services can reach it
+
+databases:
+  - name: fooddistro-db
+    plan: basic-1gb
+    region: singapore
+    databaseName: fooddistro
+    postgresMajorVersion: "16"
+    ipAllowList: []             # private: only your Render services can reach it
