@@ -81,7 +81,7 @@ def test_order_paid_by_webhook(customer_c, fake_stripe):
     o = Order.objects.get(number=r.data["number"])
     kw = fake_stripe["create"][0]
     assert kw["line_items"][0]["price_data"]["unit_amount"] == int(o.total * 100)
-    assert kw["line_items"][0]["price_data"]["currency"] == "sgd"
+    assert kw["line_items"][0]["price_data"]["currency"] == "sgd" and kw["locale"] == "en"
     sl.refresh_from_db()
     assert sl.reserved == 2                              # stock held while customer pays
 

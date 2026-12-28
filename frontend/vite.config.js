@@ -11,6 +11,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['icon.svg', 'apple-touch-icon.png'],
       manifest: {
+        lang: 'en',
+        dir: 'ltr',
         name: 'HarvestLink',
         short_name: 'HarvestLink',
         description: 'Fresh pantry staples, delivered or ready for pickup',

@@ -66,6 +66,7 @@ def _create_session(*, kind, amount, currency, user, name, description, success,
     try:
         session = s.checkout.Session.create(
             mode="payment",
+            locale="en",                       # Stripe's page in English, whatever the browser language
             customer_email=user.email or None,
             client_reference_id=meta.get("order_number") or meta.get("wallet_id"),
             line_items=[{"quantity": 1, "price_data": {
