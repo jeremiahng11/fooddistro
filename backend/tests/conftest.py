@@ -31,7 +31,7 @@ def client_for(email):
 
 @pytest.fixture
 def admin_c(demo):
-    return client_for("admin@harvestlink.example")
+    return client_for("admin@fooddistro.example")
 
 
 @pytest.fixture

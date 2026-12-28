@@ -11,7 +11,7 @@ from core_utils.money import CURRENCIES
 class SiteConfig(models.Model):
     """Single-row business settings editable from the admin console."""
 
-    brand_name = models.CharField(max_length=80, default="HarvestLink")
+    brand_name = models.CharField(max_length=80, default="FoodDistro")
     support_email = models.EmailField(blank=True)
     delivery_fee_sgd = models.DecimalField(max_digits=8, decimal_places=2, default=D("5.90"))
     free_delivery_sgd = models.DecimalField(max_digits=8, decimal_places=2, default=80)
@@ -202,7 +202,7 @@ class Order(models.Model):
 
     @property
     def qr_payload(self):
-        return f"HLO:{self.pickup_code}"
+        return f"FDO:{self.pickup_code}"
 
     def __str__(self):
         return self.number

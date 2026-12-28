@@ -194,7 +194,7 @@ def _build(user, data, channel, commit, request=None):
             voucher=voucher, voucher_code=voucher.code if voucher else "",
             payment_method=payment_method, placed_by=user,
         )
-        order.number = f"{'PO' if channel == 'b2b' else 'HL'}-{100000 + order.pk}"
+        order.number = f"{'PO' if channel == 'b2b' else 'FD'}-{100000 + order.pk}"
         order.save(update_fields=["number"])
         OrderLine.objects.bulk_create([
             OrderLine(order=order, variant=v, name=str(v), sku=v.sku, quantity=qty, unit_price=unit,

@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Badge, Button, Card, Checkbox, Empty, Field, Input, Loading, Modal, PageHeader, Pager, SearchInput, Select, Table, Tabs, Textarea, Toggle, toast } from '../../components/ui'
 import { api } from '../../lib/api'
+import { LoginDetailsModal } from '../../components/Passwords'
 import { useAuth } from '../../lib/auth'
 import { date, dateTime, money } from '../../lib/format'
 import { useApi, useDebounced } from '../../lib/hooks'
@@ -32,6 +33,19 @@ function ResellerForm({ value, onChange, tiers, create }) {
   )
 }
 
+/** Generate a one-time password (default) or type one. Either way the reseller sets their own at first sign-in. */
+function PasswordChoice({ value, onChange, label = 'Password' }) {
+  return (
+    <Field label={label} hint="They must choose their own password the first time they sign in">
+      <div className="space-y-2">
+        <label className="flex items-center gap-2 text-sm"><input type="radio" checked={!value.own} onChange={() => onChange({ ...value, own: false, password: '' })} />Generate a one-time password</label>
+        <label className="flex items-center gap-2 text-sm"><input type="radio" checked={!!value.own} onChange={() => onChange({ ...value, own: true })} />Type a password</label>
+        {value.own && <Input value={value.password} onChange={(e) => onChange({ ...value, password: e.target.value })} placeholder="At least 8 characters" />}
+      </div>
+    </Field>
+  )
+}
+
 export function Resellers() {
   const nav = useNavigate()
   const [q, setQ] = useState('')
@@ -41,18 +55,21 @@ export function Resellers() {
   const { data, loading, reload } = useApi('/admin/resellers', { search, country, page })
   const tiers = useApi('/admin/tiers')
   const [form, setForm] = useState(null)
+  const [login, setLogin] = useState(null)
   const [busy, setBusy] = useState(false)
   const create = async () => {
     setBusy(true)
     try {
-      const r = await api('/admin/resellers', { method: 'POST', body: { ...form, tier: form.tier || null } })
-      toast(`${r.company_name} created`); setForm(null); reload(); nav(`/admin/resellers/${r.id}`)
+      const owner = { ...form.owner, password: form.owner.own ? form.owner.password : '' }
+      const r = await api('/admin/resellers', { method: 'POST', body: { ...form, owner, tier: form.tier || null } })
+      toast(`${r.company_name} created`); setForm(null); reload()
+      if (r.login) setLogin({ ...r.login, company: r.company_name, id: r.id }); else nav(`/admin/resellers/${r.id}`)
     } catch (e) { toast(e.message, 'error') } finally { setBusy(false) }
   }
   return (
     <div>
       <PageHeader title="B2B resellers" sub="Each reseller has its own logins, price list and prepaid wallet"
-        actions={<><Button icon={Shield} onClick={() => setForm('tiers')}>Price tiers</Button><Button variant="primary" icon={Plus} onClick={() => setForm({ ...blankReseller, owner: { first_name: '', last_name: '', email: '', password: '', reseller_title: 'Owner' } })}>New reseller</Button></>} />
+        actions={<><Button icon={Shield} onClick={() => setForm('tiers')}>Price tiers</Button><Button variant="primary" icon={Plus} onClick={() => setForm({ ...blankReseller, owner: { first_name: '', last_name: '', email: '', password: '', reseller_title: 'Owner', own: false } })}>New reseller</Button></>} />
       <div className="flex flex-wrap gap-2 mb-3"><SearchInput value={q} onChange={(v) => { setQ(v); setPage(1) }} placeholder="Search resellers" className="w-full sm:w-72" />
         <Tabs value={country} onChange={(v) => { setCountry(v); setPage(1) }} items={[['', 'All'], ['SG', 'Singapore'], ['MY', 'Malaysia']]} /></div>
       <Card className="overflow-hidden">
@@ -71,17 +88,19 @@ export function Resellers() {
           <>
             <ResellerForm value={form} onChange={setForm} tiers={tiers.data} create />
             <div className="mt-5 pt-4 border-t border-line">
-              <b>First login for the reseller</b><p className="text-xs text-mut mb-3">They sign in at /partner with this email and password. You can add more staff later.</p>
+              <b>First login for the reseller</b><p className="text-xs text-mut mb-3">They sign in at /partner with this email. You can add more staff later.</p>
               <div className="grid sm:grid-cols-2 gap-3">
-                {[['first_name', 'First name'], ['last_name', 'Last name'], ['email', 'Login email'], ['password', 'Initial password']].map(([k, l]) => (
-                  <Field key={k} label={l}><Input type={k === 'password' ? 'text' : k === 'email' ? 'email' : 'text'} value={form.owner[k]} onChange={(e) => setForm({ ...form, owner: { ...form.owner, [k]: e.target.value } })} /></Field>
+                {[['first_name', 'First name'], ['last_name', 'Last name'], ['email', 'Login email']].map(([k, l]) => (
+                  <Field key={k} label={l}><Input type={k === 'email' ? 'email' : 'text'} value={form.owner[k]} onChange={(e) => setForm({ ...form, owner: { ...form.owner, [k]: e.target.value } })} /></Field>
                 ))}
+                <PasswordChoice value={form.owner} onChange={(o) => setForm({ ...form, owner: o })} />
               </div>
             </div>
           </>
         )}
       </Modal>
       <TiersModal open={form === 'tiers'} onClose={() => { setForm(null); tiers.reload() }} />
+      <LoginDetailsModal login={login} company={login?.company} onClose={() => { const id = login.id; setLogin(null); nav(`/admin/resellers/${id}`) }} />
     </div>
   )
 }
@@ -113,6 +132,7 @@ export function ResellerDetail() {
   const [tab, setTab] = useState('pricing')
   const [edit, setEdit] = useState(null)
   const [userForm, setUserForm] = useState(null)
+  const [login, setLogin] = useState(null)
   const [ruleForm, setRuleForm] = useState(null)
   const [busy, setBusy] = useState(false)
   const [q, setQ] = useState('')
@@ -129,10 +149,17 @@ export function ResellerDetail() {
   const saveUser = async () => {
     setBusy(true)
     try {
-      if (userForm.id) await api(`/admin/resellers/${id}/users/${userForm.id}`, { method: 'PATCH', body: userForm })
-      else await api(`/admin/resellers/${id}/users`, { method: 'POST', body: userForm })
+      const body = { ...userForm, password: userForm.own ? userForm.password : '' }
+      const res = userForm.id ? await api(`/admin/resellers/${id}/users/${userForm.id}`, { method: 'PATCH', body })
+        : await api(`/admin/resellers/${id}/users`, { method: 'POST', body })
       setUserForm(null); users.reload(); toast('Saved')
+      if (res.login) setLogin(res.login)
     } catch (e) { toast(e.message, 'error') } finally { setBusy(false) }
+  }
+  const resetPw = async () => {
+    if (!confirm(`Give ${userForm.email} a new one-time password? Their current password stops working.`)) return
+    setBusy(true)
+    try { const res = await api(`/admin/resellers/${id}/users/${userForm.id}/reset-password`, { method: 'POST' }); setUserForm(null); users.reload(); setLogin(res.login) } catch (e) { toast(e.message, 'error') } finally { setBusy(false) }
   }
   const saveRule = async () => {
     setBusy(true)
@@ -173,10 +200,11 @@ export function ResellerDetail() {
       )}
       {tab === 'users' && (
         <Card className="overflow-hidden">
-          <div className="flex justify-between items-center px-4 py-3"><b>Partner Portal logins</b><Button size="sm" icon={UserPlus} onClick={() => setUserForm({ first_name: '', last_name: '', email: '', password: '', reseller_title: '', is_active: true })}>Add login</Button></div>
-          <Table rows={users.data} onRowClick={(u) => setUserForm({ ...u, password: '' })} columns={[
+          <div className="flex justify-between items-center px-4 py-3"><b>Partner Portal logins</b><Button size="sm" icon={UserPlus} onClick={() => setUserForm({ first_name: '', last_name: '', email: '', password: '', reseller_title: '', is_active: true, own: false })}>Add login</Button></div>
+          <Table rows={users.data} onRowClick={(u) => setUserForm({ ...u, password: '', own: false })} columns={[
             { label: 'Name', render: (u) => <b>{u.first_name} {u.last_name}</b> }, { label: 'Email', key: 'email' }, { label: 'Role', render: (u) => u.reseller_title || '—' },
             { label: 'Last sign-in', render: (u) => u.last_login ? dateTime(u.last_login) : <span className="text-mut">Never</span> },
+            { label: 'Password', render: (u) => u.must_change_password ? <Badge color="amber">One-time, not changed yet</Badge> : <Badge color="green">Set by them</Badge> },
             { label: 'Status', render: (u) => <Badge color={u.is_active ? 'green' : 'red'}>{u.is_active ? 'Active' : 'Disabled'}</Badge> }]} />
         </Card>
       )}
@@ -202,11 +230,14 @@ export function ResellerDetail() {
             <Field label="Last name"><Input value={userForm.last_name} onChange={(e) => setUserForm({ ...userForm, last_name: e.target.value })} /></Field>
             <Field label="Email" className="col-span-2"><Input type="email" value={userForm.email} onChange={(e) => setUserForm({ ...userForm, email: e.target.value })} /></Field>
             <Field label="Role in store"><Input value={userForm.reseller_title} onChange={(e) => setUserForm({ ...userForm, reseller_title: e.target.value })} placeholder="Owner, Buyer, Cashier" /></Field>
-            <Field label={userForm.id ? 'Reset password' : 'Initial password'} hint={userForm.id ? 'Leave empty to keep' : ''}><Input value={userForm.password} onChange={(e) => setUserForm({ ...userForm, password: e.target.value })} /></Field>
+            {userForm.id
+              ? <div><div className="text-[13px] font-semibold mb-1.5">Password</div><Button onClick={resetPw} busy={busy}>Reset password</Button><div className="text-xs text-mut mt-1">They choose their own at next sign-in</div></div>
+              : <div className="col-span-2"><PasswordChoice value={userForm} onChange={setUserForm} /></div>}
             {userForm.id && <Field label="Status"><div className="h-10 flex items-center gap-2"><Toggle checked={userForm.is_active} onChange={(v) => setUserForm({ ...userForm, is_active: v })} /><span className="text-sm">{userForm.is_active ? 'Can sign in' : 'Disabled'}</span></div></Field>}
           </div>
         )}
       </Modal>
+      <LoginDetailsModal login={login} company={d.company_name} onClose={() => setLogin(null)} />
       <RuleModal form={ruleForm} setForm={setRuleForm} currency={d.currency} busy={busy} onSave={saveRule} />
       <OrderDrawer id={openOrder} onClose={() => setOpenOrder(null)} />
     </div>

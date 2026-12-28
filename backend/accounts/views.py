@@ -18,6 +18,7 @@ from core_utils.permissions import ADMIN_PERMISSIONS, AdminPerm
 from wallets.service import wallet_for
 
 from .models import AdminRole, PriceTier, Reseller, User
+from .passwords import generate_password
 from .serializers import (AdminRoleSerializer, AdminUserSerializer, CustomerSerializer, MeSerializer,
                           PriceTierSerializer, RegisterSerializer, ResellerSerializer, ResellerUserSerializer)
 
@@ -146,13 +147,17 @@ def me(request):
 @permission_classes([IsAuthenticated])
 def change_password(request):
     u = request.user
-    if u.has_usable_password() and not u.check_password(request.data.get("current_password", "")):
+    first_time = u.must_change_password       # just signed in with the one-time password from an admin
+    if u.has_usable_password() and not first_time and not u.check_password(request.data.get("current_password", "")):
         raise BusinessError("Current password is incorrect.")
     new = request.data.get("new_password", "")
+    if first_time and u.check_password(new):
+        raise BusinessError("Choose a new password, not the one you were given.")
     validate_password(new, u)
     u.set_password(new)
-    u.save(update_fields=["password"])
-    audit.log(request, "auth.password_changed", u)
+    u.must_change_password = False
+    u.save(update_fields=["password", "must_change_password"])
+    audit.log(request, "auth.password_changed", u, summary="first sign-in: own password set" if first_time else "")
     return Response(tokens_for(u))
 
 
@@ -253,6 +258,13 @@ class ResellerViewSet(AuditedModelViewSet):
                 .order_by("company_name"))
 
     @transaction.atomic
+    def create(self, request, *a, **k):
+        self._login = None
+        resp = super().create(request, *a, **k)
+        if self._login:
+            resp.data["login"] = self._login      # shown to the admin once, never stored in plain text
+        return resp
+
     def perform_create(self, s):
         """Admin creates the reseller and (optionally) its first login in one step."""
         r = s.save()
@@ -260,7 +272,11 @@ class ResellerViewSet(AuditedModelViewSet):
         audit.log(self.request, "reseller.created", r, after=self._snap(r))
         owner = self.request.data.get("owner") or {}
         if owner.get("email"):
-            self._create_user(r, owner)
+            u, pw = self._create_user(r, owner)
+            self._login = self._login_details(u, pw)
+
+    def _login_details(self, u, pw):
+        return {"email": u.email, "password": pw, "portal_url": self.request.build_absolute_uri("/partner/login")}
 
     def destroy(self, request, *a, **k):
         r = self.get_object()
@@ -271,21 +287,20 @@ class ResellerViewSet(AuditedModelViewSet):
     def _create_user(self, reseller, data):
         s = ResellerUserSerializer(data=data)
         s.is_valid(raise_exception=True)
-        pw = s.validated_data.pop("password", "") or ""
-        if not pw:
-            raise BusinessError("Set an initial password for the partner login.")
+        pw = (s.validated_data.pop("password", "") or "").strip() or generate_password()
         validate_password(pw)
-        u = User.objects.create_user(role="reseller", reseller=reseller, password=pw, **s.validated_data)
+        u = User.objects.create_user(role="reseller", reseller=reseller, password=pw, must_change_password=True,
+                                     **s.validated_data)
         audit.log(self.request, "reseller.user_created", u, summary=f"{reseller.company_name} · {u.email}",
-                  after={"email": u.email, "title": u.reseller_title})
-        return u
+                  after={"email": u.email, "title": u.reseller_title, "must_change_password": True})
+        return u, pw
 
     @action(detail=True, methods=["get", "post"])
     def users(self, request, pk=None):
         r = self.get_object()
         if request.method == "POST":
-            u = self._create_user(r, request.data)
-            return Response(ResellerUserSerializer(u).data, status=201)
+            u, pw = self._create_user(r, request.data)
+            return Response({**ResellerUserSerializer(u).data, "login": self._login_details(u, pw)}, status=201)
         return Response(ResellerUserSerializer(r.users.order_by("first_name"), many=True).data)
 
     @action(detail=True, methods=["patch"], url_path=r"users/(?P<user_id>\d+)")
@@ -295,16 +310,31 @@ class ResellerViewSet(AuditedModelViewSet):
         before = snapshot(u, ["email", "first_name", "last_name", "is_active", "reseller_title"])
         s = ResellerUserSerializer(u, data=request.data, partial=True)
         s.is_valid(raise_exception=True)
-        pw = s.validated_data.pop("password", "")
+        pw = (s.validated_data.pop("password", "") or "").strip()
         s.save()
         if pw:
             validate_password(pw, u)
             u.set_password(pw)
-            u.save(update_fields=["password"])
+            u.must_change_password = True
+            u.save(update_fields=["password", "must_change_password"])
         audit.log(request, "reseller.user_updated", u, before=before,
                   after=snapshot(u, ["email", "first_name", "last_name", "is_active", "reseller_title"]),
                   summary="password reset" if pw else "")
-        return Response(ResellerUserSerializer(u).data)
+        data = ResellerUserSerializer(u).data
+        if pw:
+            data["login"] = self._login_details(u, pw)
+        return Response(data)
+
+    @action(detail=True, methods=["post"], url_path=r"users/(?P<user_id>\d+)/reset-password")
+    def reset_password(self, request, pk=None, user_id=None):
+        """Give a login a new one-time password; they choose their own at next sign-in."""
+        u = self.get_object().users.get(pk=user_id)
+        pw = generate_password()
+        u.set_password(pw)
+        u.must_change_password = True
+        u.save(update_fields=["password", "must_change_password"])   # also signs them out everywhere
+        audit.log(request, "reseller.user_password_reset", u, summary=f"one-time password generated for {u.email}")
+        return Response({**ResellerUserSerializer(u).data, "login": self._login_details(u, pw)})
 
 
 class CustomerViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.UpdateModelMixin,

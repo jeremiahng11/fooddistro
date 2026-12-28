@@ -82,7 +82,7 @@ def test_wallet_adjustment_needs_second_admin(admin_c):
     rid = r.data["id"]
     # creator can't approve own
     assert admin_c.post(f"/api/admin/credit-requests/{rid}/decide", {"approve": True}, format="json").status_code == 400
-    fin = client_for("finance@harvestlink.example")
+    fin = client_for("finance@fooddistro.example")
     assert fin.post(f"/api/admin/credit-requests/{rid}/decide", {"approve": True}, format="json").status_code == 200
     w.refresh_from_db()
     assert w.balance == start + 850
@@ -92,7 +92,7 @@ def test_wallet_adjustment_needs_second_admin(admin_c):
 
 
 def test_role_permissions(demo):
-    mkt = client_for("cheryl@harvestlink.example")  # Marketing role
+    mkt = client_for("cheryl@fooddistro.example")  # Marketing role
     assert mkt.get("/api/admin/vouchers").status_code == 200
     assert mkt.get("/api/admin/wallets").status_code == 403
     assert mkt.get("/api/admin/audit").status_code == 403
@@ -100,7 +100,7 @@ def test_role_permissions(demo):
 
 def test_stock_scan_and_labels(admin_c):
     v = Variant.objects.first()
-    hq = Location.objects.get(name__startswith="HarvestLink HQ")
+    hq = Location.objects.get(name__startswith="FoodDistro HQ")
     r = admin_c.post("/api/admin/stock/scan", {"code": v.qr_payload}, format="json")
     assert r.status_code == 200 and r.data["variant"]["id"] == v.id
     r = admin_c.post("/api/admin/stock/move", {"variant": v.id, "location": hq.id, "kind": "in", "quantity": 12, "via_qr": True}, format="json")
@@ -175,3 +175,41 @@ def test_item_photo_upload_stored_in_database(admin_c, tmp_path):
     # delete removes the stored bytes too
     admin_c.delete(f"/api/admin/items/{item.id}/images/{im.id}")
     assert StoredFile.objects.count() == 0
+
+
+def test_reseller_first_login_with_generated_password(admin_c):
+    # Admin creates a reseller without typing a password: one is generated and shown once
+    r = admin_c.post("/api/admin/resellers", {"company_name": "New Mart", "country": "SG",
+                                              "owner": {"email": "owner@newmart.sg", "first_name": "Ann"}}, format="json")
+    assert r.status_code == 201, r.data
+    login = r.data["login"]
+    pw = login["password"]
+    assert login["email"] == "owner@newmart.sg" and login["portal_url"].endswith("/partner/login")
+    assert len(pw) == 14 and pw.count("-") == 2
+    assert not AuditEvent.objects.filter(summary__contains=pw).exists()        # never written to the audit trail
+
+    # Reseller signs in with it, but can't use the portal until they set their own password
+    c = APIClient()
+    t = c.post("/api/auth/login", {"email": "owner@newmart.sg", "password": pw, "portal": "partner"}, format="json").data
+    assert t["user"]["must_change_password"] is True
+    c.credentials(HTTP_AUTHORIZATION="Bearer " + t["access"])
+    blocked = c.get("/api/partner/dashboard")
+    assert blocked.status_code == 403 and "set your own password" in blocked.data["detail"]
+    assert c.post("/api/auth/change-password", {"new_password": pw}, format="json").status_code == 400
+    t2 = c.post("/api/auth/change-password", {"new_password": "My-Own-Pass-2026"}, format="json")
+    assert t2.status_code == 200 and t2.data["user"]["must_change_password"] is False
+    c.credentials(HTTP_AUTHORIZATION="Bearer " + t2.data["access"])
+    assert c.get("/api/partner/dashboard").status_code == 200
+
+    # Admin resets it later: new one-time password, old one stops working, forced change again
+    rid = r.data["id"]
+    uid = User.objects.get(email="owner@newmart.sg").id
+    rp = admin_c.post(f"/api/admin/resellers/{rid}/users/{uid}/reset-password")
+    assert rp.status_code == 200 and rp.data["must_change_password"] is True
+    bad = APIClient().post("/api/auth/login", {"email": "owner@newmart.sg", "password": "My-Own-Pass-2026", "portal": "partner"}, format="json")
+    assert bad.status_code == 400
+    ok = APIClient().post("/api/auth/login", {"email": "owner@newmart.sg", "password": rp.data["login"]["password"], "portal": "partner"}, format="json")
+    assert ok.status_code == 200 and ok.data["user"]["must_change_password"] is True
+    # an extra staff login gets its own generated password too
+    s = admin_c.post(f"/api/admin/resellers/{rid}/users", {"email": "cashier@newmart.sg", "first_name": "Bo"}, format="json")
+    assert s.status_code == 201 and s.data["login"]["password"] and s.data["must_change_password"] is True

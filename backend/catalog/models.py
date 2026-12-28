@@ -122,7 +122,7 @@ class Variant(models.Model):
     @property
     def qr_payload(self):
         # What the label QR encodes. Prefix lets the scanner reject foreign QR codes.
-        return f"HLV:{self.qr_token}"
+        return f"FDV:{self.qr_token}"
 
     def __str__(self):
         return f"{self.item.name} · {self.name}"

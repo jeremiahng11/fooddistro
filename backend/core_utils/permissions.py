@@ -51,10 +51,14 @@ class IsReseller(BasePermission):
 
     def has_permission(self, request, view):
         u = request.user
-        return bool(
+        ok = bool(
             u and u.is_authenticated and u.is_active and u.role == "reseller"
             and u.reseller_id and u.reseller.is_active
         )
+        if ok and u.must_change_password:
+            self.message = "Please set your own password first."
+            return False
+        return ok
 
 
 class IsCustomer(BasePermission):

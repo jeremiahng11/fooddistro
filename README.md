@@ -1,4 +1,4 @@
-# Food Distribution Platform (working name: HarvestLink)
+# Food Distribution Platform (working name: FoodDistro)
 
 One platform, three portals, installable as a PWA:
 
@@ -8,7 +8,7 @@ One platform, three portals, installable as a PWA:
 | **Partner Portal** | `/partner` | Resellers (B2B) | Accounts **created by admin** |
 | **Admin Console** | `/admin` | Your team | Accounts created by a super admin, role-based |
 
-"HarvestLink" is a working name. Change it in **Admin › Settings › Brand name**, plus `index.html` / `vite.config.js` (PWA name) before launch.
+"FoodDistro" is a working name. Change it in **Admin › Settings › Brand name**, plus `index.html` / `vite.config.js` (PWA name) before launch.
 
 ## What's in it
 
@@ -91,7 +91,7 @@ cd backend && pytest tests
 ```
 
 Demo logins after `seed_demo` (password `Demo#2026!`):
-- Admin: `admin@harvestlink.example` (super admin), `finance@harvestlink.example` (can approve wallet adjustments), `cheryl@harvestlink.example` (marketing only)
+- Admin: `admin@fooddistro.example` (super admin), `finance@fooddistro.example` (can approve wallet adjustments), `cheryl@fooddistro.example` (marketing only)
 - Reseller: `orders@ahsengmart.example` (Gold tier, pickup point), `lim@kopicorner.example` (custom price list), `aina@segarmart.example` (MYR, Johor)
 - Customer: `meiling.tan@example.com`
 

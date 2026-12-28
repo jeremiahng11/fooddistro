@@ -1,4 +1,4 @@
-"""HarvestLink platform settings.
+"""FoodDistro platform settings.
 
 Everything environment-specific comes from environment variables so the same
 image runs locally, in CI and on Render.

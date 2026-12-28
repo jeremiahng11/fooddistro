@@ -57,11 +57,11 @@ ITEMS = [
 
 LOCATIONS = [
     # name, kind, country, address, hours, pickup, hub, hosting_fee, reseller_key
-    ("HarvestLink HQ · Woodlands", "warehouse", "SG", "2 Woodlands Sector 1, Singapore 738068", "Mon–Sun 9am–6pm", True, True, 0, None),
+    ("FoodDistro HQ · Woodlands", "warehouse", "SG", "2 Woodlands Sector 1, Singapore 738068", "Mon–Sun 9am–6pm", True, True, 0, None),
     ("Toa Payoh Collection Point", "locker", "SG", "Blk 177 Toa Payoh Central, Singapore 310177", "24 hours", True, False, 0, None),
     ("Ah Seng Mart · Tampines", "reseller", "SG", "Blk 201 Tampines St 21 #01-1135, Singapore 520201", "Daily 8am–10pm", True, False, "0.40", "ahseng"),
     ("Kopi Corner · Bedok", "reseller", "SG", "72 Bedok North Rd, Singapore 469680", "Mon–Sat 8am–9pm", True, False, "0.40", "kopi"),
-    ("HarvestLink JB Hub · Mount Austin", "warehouse", "MY", "Jalan Austin Heights 3, 81100 Johor Bahru", "Mon–Sat 9am–6pm", True, True, 0, None),
+    ("FoodDistro JB Hub · Mount Austin", "warehouse", "MY", "Jalan Austin Heights 3, 81100 Johor Bahru", "Mon–Sat 9am–6pm", True, True, 0, None),
     ("Segar Mart · Mount Austin, JB", "reseller", "MY", "Jalan Mutiara Emas 10, 81100 Johor Bahru", "Daily 8am–10pm", True, False, "1.20", "segar"),
 ]
 
@@ -96,13 +96,13 @@ class Command(BaseCommand):
 
     def _seed(self, n_orders):
         admin = User.objects.filter(is_superuser=True).first() or User.objects.create_superuser(
-            "admin@harvestlink.example", DEMO_PASSWORD, first_name="Super", last_name="Admin")
+            "admin@fooddistro.example", DEMO_PASSWORD, first_name="Super", last_name="Admin")
         # extra admins
-        for email, first, role in [("priya@harvestlink.example", "Priya", "Catalogue manager"),
-                                   ("rachel@harvestlink.example", "Rachel", "Account manager"),
-                                   ("hafiz@harvestlink.example", "Hafiz", "Operations"),
-                                   ("cheryl@harvestlink.example", "Cheryl", "Marketing"),
-                                   ("finance@harvestlink.example", "Grace", "Finance")]:
+        for email, first, role in [("priya@fooddistro.example", "Priya", "Catalogue manager"),
+                                   ("rachel@fooddistro.example", "Rachel", "Account manager"),
+                                   ("hafiz@fooddistro.example", "Hafiz", "Operations"),
+                                   ("cheryl@fooddistro.example", "Cheryl", "Marketing"),
+                                   ("finance@fooddistro.example", "Grace", "Finance")]:
             if not User.objects.filter(email=email).exists():
                 User.objects.create_user(email, DEMO_PASSWORD, role="admin", is_staff=True, first_name=first,
                                          admin_role=AdminRole.objects.get(name=role))

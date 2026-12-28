@@ -2,6 +2,7 @@ import { LogOut, Menu, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { Logo } from '../components/bits'
+import { ForcePasswordChange } from '../components/Passwords'
 import { cx } from '../components/ui'
 import { useAuth } from '../lib/auth'
 import { useConfig } from '../lib/config'
@@ -15,6 +16,7 @@ export default function PortalLayout({ role, loginPath, groups, sub, dark, topRi
   useEffect(() => setOpen(false), [loc.pathname])
 
   if (!user || user.role !== role) return <Navigate to={loginPath} replace state={{ from: loc.pathname }} />
+  if (user.must_change_password) return <ForcePasswordChange />
 
   const side = (
     <aside className={cx('w-[244px] shrink-0 flex flex-col h-full', dark ? 'bg-brand-950 text-[#CFE3D6]' : 'bg-white text-[#4A574F] border-r border-line')}>

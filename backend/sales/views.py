@@ -191,9 +191,9 @@ class PartnerPickupViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
 
     @action(detail=False, methods=["post"])
     def collect(self, request):
-        """Store staff scan the customer's order QR (HLO:<code>) to hand over the order."""
+        """Store staff scan the customer's order QR (FDO:<code>) to hand over the order."""
         raw = (request.data.get("code") or "").strip()
-        code = raw[4:] if raw.upper().startswith("HLO:") else raw
+        code = raw[4:] if raw.upper()[:4] in ("FDO:", "HLO:") else raw
         loc = getattr(request.user.reseller, "pickup_location", None)
         o = Order.objects.filter(Q(pickup_code=code) | Q(number__iexact=code), channel="b2c").first()
         if not o or not loc or o.location_id != loc.id:

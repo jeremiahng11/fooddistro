@@ -203,7 +203,7 @@ export function Labels() {
             <b className="text-sm">Preview</b>
             {preview ? (
               <div className="mt-3 bg-white rounded-md border border-dashed border-gray-300 p-3 flex gap-3 w-[260px] mx-auto">
-                <QR value={`HLV:${preview[1].qr}`} size={96} />
+                <QR value={`FDV:${preview[1].qr}`} size={96} />
                 <div className="min-w-0"><b className="text-[11px] block leading-tight">{preview[1].label}</b><span className="text-[10px] font-mono block mt-1">{preview[1].sku}</span>{opt.batch && <span className="text-[9px] text-mut block mt-1">Batch {opt.batch}{opt.expiry && ` · Exp ${opt.expiry}`}</span>}</div>
               </div>
             ) : <p className="text-sm text-mut py-6 text-center"><QrCode className="size-6 mx-auto mb-1" />Tick items to preview</p>}

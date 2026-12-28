@@ -93,6 +93,8 @@ class User(AbstractUser):
     reseller = models.ForeignKey(Reseller, null=True, blank=True, on_delete=models.CASCADE, related_name="users")
     reseller_title = models.CharField(max_length=40, blank=True, help_text="e.g. Owner, Buyer, Cashier")
     admin_role = models.ForeignKey(AdminRole, null=True, blank=True, on_delete=models.SET_NULL, related_name="users")
+    must_change_password = models.BooleanField(
+        default=False, help_text="Set when an admin gave this login a password; they must choose their own at next sign-in.")
     default_address = models.TextField(blank=True)
     preferred_country = models.CharField(max_length=2, choices=COUNTRIES, default="SG")
 

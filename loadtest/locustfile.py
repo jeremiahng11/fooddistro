@@ -103,7 +103,7 @@ class Admin(HttpUser):
     wait_time = between(2, 6)
 
     def on_start(self):
-        r = self.client.post("/api/auth/login", json={"portal": "admin", "email": "admin@harvestlink.example", "password": "Demo#2026!"},
+        r = self.client.post("/api/auth/login", json={"portal": "admin", "email": "admin@fooddistro.example", "password": "Demo#2026!"},
                              name="/api/auth/login")
         self.h = {"Authorization": f"Bearer {r.json()['access']}"}
 

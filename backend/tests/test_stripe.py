@@ -98,7 +98,7 @@ def test_order_paid_by_webhook(customer_c, fake_stripe):
     assert AuditEvent.objects.filter(action="order.paid", record_id=str(o.pk)).count() == 1
 
     # admin cancels a paid order -> full Stripe refund, stock back
-    admin = client_for("admin@harvestlink.example")
+    admin = client_for("admin@fooddistro.example")
     r = admin.post(f"/api/admin/orders/{o.id}/status", {"status": "cancelled", "reason": "Out of stock"}, format="json")
     assert r.status_code == 200, r.data
     o.refresh_from_db()
@@ -112,7 +112,7 @@ def test_abandoned_checkout_releases_stock(customer_c, fake_stripe):
     r, sl = place(customer_c, qty=3)
     o = Order.objects.get(number=r.data["number"])
     # admin can't confirm an unpaid online order
-    admin = client_for("admin@harvestlink.example")
+    admin = client_for("admin@fooddistro.example")
     assert admin.post(f"/api/admin/orders/{o.id}/status", {"status": "confirmed"}, format="json").status_code == 400
     webhook("checkout.session.expired", {"id": "cs_test_1", "status": "expired", "payment_status": "unpaid"})
     o.refresh_from_db()

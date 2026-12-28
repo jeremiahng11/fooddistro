@@ -16,8 +16,8 @@ class MeSerializer(serializers.ModelSerializer):
         model = User
         fields = ["id", "email", "first_name", "last_name", "name", "phone", "role", "is_superuser",
                   "permissions", "reseller", "reseller_title", "default_address", "preferred_country",
-                  "has_password"]
-        read_only_fields = ["id", "email", "role", "is_superuser", "reseller_title"]
+                  "has_password", "must_change_password"]
+        read_only_fields = ["id", "email", "role", "is_superuser", "reseller_title", "must_change_password"]
 
     def get_permissions(self, u):
         if u.role != "admin":
@@ -114,8 +114,8 @@ class ResellerUserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ["id", "email", "first_name", "last_name", "phone", "reseller_title", "is_active", "last_login",
-                  "password"]
-        read_only_fields = ["last_login"]
+                  "must_change_password", "password"]
+        read_only_fields = ["last_login", "must_change_password"]
 
     def validate_email(self, v):
         qs = User.objects.filter(email__iexact=v)

@@ -435,9 +435,9 @@ class StockViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
 
     @action(detail=False, methods=["post"])
     def scan(self, request):
-        """Resolve a scanned QR payload (HLV:<uuid>) to the variant and its stock everywhere."""
+        """Resolve a scanned QR payload (FDV:<uuid>) to the variant and its stock everywhere."""
         raw = (request.data.get("code") or "").strip()
-        token = raw[4:] if raw.upper().startswith("HLV:") else raw
+        token = raw[4:] if raw.upper()[:4] in ("FDV:", "HLV:") else raw   # HLV: = labels printed before the rename
         try:
             v = Variant.objects.select_related("item").get(qr_token=token)
         except (Variant.DoesNotExist, ValueError, Exception):

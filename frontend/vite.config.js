@@ -13,8 +13,8 @@ export default defineConfig({
       manifest: {
         lang: 'en',
         dir: 'ltr',
-        name: 'HarvestLink',
-        short_name: 'HarvestLink',
+        name: 'FoodDistro',
+        short_name: 'FoodDistro',
         description: 'Fresh pantry staples, delivered or ready for pickup',
         theme_color: '#14532D',
         background_color: '#F6F7F4',
