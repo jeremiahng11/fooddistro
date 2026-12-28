@@ -58,3 +58,51 @@ class AuditEventViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         resp = StreamingHttpResponse(rows(), content_type="text/csv")
         resp["Content-Disposition"] = 'attachment; filename="audit-trail.csv"'
         return resp
+
+
+class ApiLogSerializer(serializers.ModelSerializer):
+    class Meta:
+        from .models import ApiLog
+        model = ApiLog
+        fields = ["id", "created_at", "request_id", "user", "user_label", "role", "method", "path", "query", "status",
+                  "duration_ms", "ip", "user_agent", "body", "error"]
+
+
+class ApiLogViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
+    """Every API call made to the system (Admin › Audit trail › API calls)."""
+    permission_classes = [AdminPerm("audit")]
+    serializer_class = ApiLogSerializer
+    filterset_fields = {"method": ["exact"], "role": ["exact"], "user": ["exact"], "status": ["exact", "gte", "lt"],
+                        "created_at": ["gte", "lte"], "request_id": ["exact"]}
+    search_fields = ["user_label", "path", "ip", "error"]
+
+    def get_queryset(self):
+        from .models import ApiLog
+        qs = ApiLog.objects.all()
+        if self.request.GET.get("writes") == "1":
+            qs = qs.exclude(method__in=("GET", "HEAD", "OPTIONS"))
+        if self.request.GET.get("errors") == "1":
+            qs = qs.filter(status__gte=400)
+        return qs
+
+    @action(detail=False)
+    def export(self, request):
+        qs = self.filter_queryset(self.get_queryset()).order_by("id")
+
+        class Echo:
+            def write(self, v):
+                return v
+
+        w = csv.writer(Echo())
+        cols = ["id", "created_at", "request_id", "user_label", "role", "method", "path", "query", "status",
+                "duration_ms", "ip", "user_agent", "body", "error"]
+
+        def rows():
+            yield w.writerow(cols)
+            for e in qs.iterator(chunk_size=2000):
+                yield w.writerow([getattr(e, c) for c in cols])
+
+        service.log(request, "audit.api_log_exported", record_type="ApiLog", summary=str(dict(request.GET))[:300])
+        resp = StreamingHttpResponse(rows(), content_type="text/csv")
+        resp["Content-Disposition"] = 'attachment; filename="api-calls.csv"'
+        return resp

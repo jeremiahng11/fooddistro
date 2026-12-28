@@ -402,6 +402,16 @@ class StockViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
         return Response({"listed": total, "in_stock": total - out, "low": low, "out": out, "units": units,
                          "movements_today": today.count()})
 
+    @action(detail=False, url_path="check")
+    def check(self, request):
+        """Stock check: every figure tallies with its movement history and with open orders."""
+        from .reconcile import check
+        loc = request.GET.get("location")
+        result = check(Location.objects.filter(pk=loc).first() if loc else None)
+        audit.log(request, "stock.checked", summary=("all tally" if result["ok"] else f"{len(result['problems'])} mismatches")
+                  + f" · {result['checked']} stock lines")
+        return Response(result)
+
     @action(detail=False, methods=["post"])
     def move(self, request):
         d = request.data

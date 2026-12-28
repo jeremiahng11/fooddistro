@@ -27,7 +27,7 @@ export function OrderDrawer({ id, onClose, onChanged }) {
   }
   const markPaid = async () => {
     setBusy(true)
-    try { setData(await api(`/admin/orders/${id}/mark_paid`, { method: 'POST', body: { reference: paid } })); onChanged?.(); setPaid(null); toast('Marked as paid') } catch (e) { toast(e.message, 'error') } finally { setBusy(false) }
+    try { setData(await api(`/admin/orders/${id}/mark_paid`, { method: 'POST', body: { reference: paid } })); onChanged?.(); setPaid(null); toast('Payment recorded') } catch (e) { toast(e.message, 'error') } finally { setBusy(false) }
   }
   return (
     <Modal open={!!id} onClose={onClose} side title={o?.number || 'Order'}
@@ -51,7 +51,7 @@ export function OrderDrawer({ id, onClose, onChanged }) {
               {o.payment_reference?.startsWith('pi_') && <div><a className="text-xs text-brand-700 underline" target="_blank" rel="noreferrer" href={`https://dashboard.stripe.com/payments/${o.payment_reference}`}>View in Stripe</a></div>}</div>
           </div>
           <OrderLines o={o} />
-          {o.payment_status === 'unpaid' && o.status !== 'cancelled' && <Button onClick={() => setPaid('')}>Record payment received</Button>}
+          {o.payment_status === 'unpaid' && o.status !== 'cancelled' && <Button variant={o.payment_method === 'cash' ? 'primary' : 'default'} onClick={() => setPaid('')}>{o.payment_method === 'cash' ? 'Record cash received' : 'Record payment received'}</Button>}
         </div>
       )}
       <Modal open={cancel !== null} onClose={() => setCancel(null)} title={`Cancel ${o?.number}`}
@@ -59,8 +59,9 @@ export function OrderDrawer({ id, onClose, onChanged }) {
         <p className="text-sm text-mut mb-3">Reserved stock goes back on sale.{o?.channel === 'b2b' && o?.payment_status === 'paid' ? ' The reseller\'s wallet is refunded automatically.' : ''}{o?.payment_method === 'gateway' && o?.payment_status === 'paid' ? ' The customer is refunded in full through Stripe.' : ''}</p>
         <Field label="Reason" required><Textarea value={cancel || ''} onChange={(e) => setCancel(e.target.value)} /></Field>
       </Modal>
-      <Modal open={paid !== null} onClose={() => setPaid(null)} title="Record payment" footer={<><Button onClick={() => setPaid(null)}>Cancel</Button><Button variant="primary" busy={busy} onClick={markPaid}>Mark paid</Button></>}>
-        <Field label="Payment reference (optional)"><Input value={paid || ''} onChange={(e) => setPaid(e.target.value)} placeholder="PayNow ref, receipt no." /></Field>
+      <Modal open={paid !== null} onClose={() => setPaid(null)} title={o?.payment_method === 'cash' ? `Record cash · ${money(o.total, o.currency)}` : 'Record payment'} footer={<><Button onClick={() => setPaid(null)}>Cancel</Button><Button variant="primary" busy={busy} onClick={markPaid}>{o?.status === 'pending_payment' ? 'Mark paid and release' : 'Mark paid'}</Button></>}>
+        {o?.status === 'pending_payment' && <p className="text-sm text-mut mb-3">The order is released for packing straight away. This is recorded in the audit trail under your name.</p>}
+        <Field label="Receipt / reference (optional)"><Input value={paid || ''} onChange={(e) => setPaid(e.target.value)} placeholder="Cash receipt no., PayNow ref" /></Field>
       </Modal>
     </Modal>
   )

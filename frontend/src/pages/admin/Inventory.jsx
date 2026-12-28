@@ -1,4 +1,4 @@
-import { ArrowDownToLine, ArrowUpFromLine, Bell, Box, CheckCircle2, Printer, QrCode, Repeat, ScanLine, SlidersHorizontal, X } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpFromLine, Bell, Box, CheckCircle2, Printer, QrCode, Repeat, ScanLine, ShieldAlert, ShieldCheck, SlidersHorizontal, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { QR } from '../../components/bits'
@@ -65,14 +65,24 @@ export function Stock() {
   const [move, setMove] = useState(null)
   const s = sum.data
   const refresh = () => { levels.reload(); moves.reload(); sum.reload() }
+  const [chk, setChk] = useState(null)
+  const runCheck = async () => { setChk('…'); try { setChk(await api('/admin/stock/check', { params: { location: loc } })) } catch (e) { toast(e.message, 'error'); setChk(null) } }
   const listing = async (row, v) => { await api(`/admin/stock/${row.id}/listing`, { method: 'PATCH', body: { is_listed: v } }); levels.reload() }
   return (
     <div>
       <PageHeader title="Stock & movements" sub="Live stock per item and location. Every stock in, out, transfer and adjustment is recorded."
-        actions={<><Link to="/admin/scan"><Button icon={ScanLine}>Scan in / out</Button></Link><Link to="/admin/labels"><Button variant="primary" icon={Printer}>Print QR labels</Button></Link></>} />
+        actions={<><Button icon={ShieldCheck} busy={chk === '…'} onClick={runCheck}>Stock check</Button><Link to="/admin/scan"><Button icon={ScanLine}>Scan in / out</Button></Link><Link to="/admin/labels"><Button variant="primary" icon={Printer}>Print QR labels</Button></Link></>} />
       <div className="flex flex-wrap gap-2 mb-3">
         <Select value={loc} onChange={(e) => { setLoc(e.target.value); setPage(1) }} className="w-auto"><option value="">All locations</option>{locs.data?.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select>
       </div>
+      {chk && chk !== '…' && (
+        <div className={cx('mb-3 rounded-xl px-4 py-3 text-sm', chk.ok && chk.totals.balanced ? 'bg-brand-50 text-brand-800' : 'bg-red-50 text-red-700')}>
+          <div className="flex items-center gap-2">{chk.ok ? <ShieldCheck className="size-4" /> : <ShieldAlert className="size-4" />}
+            <b>{chk.ok && chk.totals.balanced ? 'Stock tallies.' : `${chk.problems.length} stock line${chk.problems.length === 1 ? '' : 's'} don't tally.`}</b>
+            <span>{chk.checked.toLocaleString()} lines checked · in {chk.totals.in.toLocaleString()} − out {chk.totals.out.toLocaleString()} = on hand {chk.totals.on_hand.toLocaleString()}</span>
+            <button className="ml-auto text-xs underline" onClick={() => setChk(null)}>Close</button></div>
+          {chk.problems.slice(0, 20).map((p) => <div key={p.sku + p.location} className="mt-1.5 text-[13px]"><b>{p.item}</b> ({p.sku}) @ {p.location}: {p.issues.join('; ')}</div>)}
+        </div>)}
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mb-4">
         <Stat label="Listed SKUs in stock" value={s ? `${s.in_stock} / ${s.listed}` : '…'} icon={Box} />
         <Stat label="Low stock" value={s?.low ?? '…'} sub="At or below reorder level" icon={Bell} tone="amber" />

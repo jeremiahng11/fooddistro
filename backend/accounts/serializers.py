@@ -29,7 +29,7 @@ class MeSerializer(serializers.ModelSerializer):
             return None
         r = u.reseller
         return {"id": r.id, "code": r.code, "company_name": r.company_name, "currency": r.currency,
-                "country": r.country, "tier": r.tier.name if r.tier_id else None}
+                "country": r.country, "tier": r.tier.name if r.tier_id else None, "allow_cash": r.allow_cash}
 
     def get_has_password(self, u):
         return u.has_usable_password()
@@ -137,7 +137,7 @@ class ResellerSerializer(serializers.ModelSerializer):
     class Meta:
         model = Reseller
         fields = ["id", "code", "company_name", "registration_no", "contact_name", "email", "phone", "address",
-                  "country", "currency", "tier", "tier_name", "is_active", "notes", "created_at", "wallet_balance",
+                  "country", "currency", "tier", "tier_name", "is_active", "allow_cash", "notes", "created_at", "wallet_balance",
                   "pickup_location", "user_count", "rule_count"]
         read_only_fields = ["code", "currency", "created_at"]
 

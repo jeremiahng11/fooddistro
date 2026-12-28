@@ -1,4 +1,4 @@
-import { BarChart3, Bell, CheckCircle2, CreditCard, History, Home, Package, Plus, QrCode, Repeat, ShoppingCart, Store, Tag, Wallet } from 'lucide-react'
+import { BarChart3, Banknote, Bell, CheckCircle2, CreditCard, History, Home, Package, Plus, QrCode, Repeat, ShoppingCart, Store, Tag, Wallet } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, Route, Routes, useNavigate, useSearchParams } from 'react-router-dom'
 import { FoodTile, Money, Qty, QR, StatusBadge } from '../../components/bits'
@@ -104,7 +104,9 @@ function QuickOrder() {
   const { data, loading } = useApi('/partner/catalog', { category: cat, search })
   const wallet = useApi('/partner/wallet')
   const [qty, setQty] = useLocalStorage('hl.partner.cart', {})
-  const [meta, setMeta] = useState({ fulfilment: 'delivery', po_reference: '', notes: '' })
+  const [meta, setMeta] = useState({ fulfilment: 'delivery', po_reference: '', notes: '', payment_method: 'wallet' })
+  const { user } = useAuth()
+  const allowCash = user?.reseller?.allow_cash
   const [quote, setQuote] = useState(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
@@ -124,7 +126,9 @@ function QuickOrder() {
     setBusy(true)
     try {
       const o = await api('/partner/checkout', { method: 'POST', body })
-      setQty({}); toast(`Order ${o.number} placed`); nav('/partner/orders')
+      setQty({}); wallet.reload()
+      toast(o.payment_method === 'cash' ? `Order ${o.number} placed. Goods are held until the cash is paid.` : `Order ${o.number} placed`)
+      nav('/partner/orders')
     } catch (e) { toast(e.message, 'error') } finally { setBusy(false) }
   }
   const balance = Number(wallet.data?.balance || 0)
@@ -160,10 +164,16 @@ function QuickOrder() {
         <ErrorNote error={err} />
         <Field label="Your PO reference" className="mt-4"><Input value={meta.po_reference} onChange={(e) => setMeta({ ...meta, po_reference: e.target.value })} placeholder="Optional" /></Field>
         <Field label="Notes" className="mt-3"><Input value={meta.notes} onChange={(e) => setMeta({ ...meta, notes: e.target.value })} placeholder="Delivery instructions" /></Field>
-        <div className="flex items-center gap-2 mt-4 p-3 rounded-xl border-2 border-brand-600 bg-brand-50 text-sm"><Wallet className="size-4 text-brand-700" /><b>Pay from wallet</b><span className="ml-auto text-mut text-xs">Balance {money(balance, cur)}</span></div>
-        {quote && Number(quote.total) > balance && <p className="text-xs text-red-600 mt-2">Not enough credit. <Link to="/partner/wallet" className="font-semibold underline">Top up your wallet</Link>.</p>}
-        {quote && Number(quote.total) <= balance && <p className="text-xs text-mut mt-2">After this order: {money(balance - Number(quote.total), cur)}</p>}
-        <Button variant="primary" size="lg" className="w-full mt-4" busy={busy} disabled={!quote || Number(quote.total) > balance} onClick={place}>Place order</Button>
+        <div className="mt-4 space-y-2">
+          {[['wallet', Wallet, 'Pay from wallet', `Balance ${money(balance, cur)}`], ...(allowCash ? [['cash', Banknote, 'Pay by cash', 'Goods held until paid']] : [])].map(([m, Icon, t, sub]) => (
+            <button key={m} type="button" onClick={() => setMeta({ ...meta, payment_method: m })} className={cx('w-full flex items-center gap-2 p-3 rounded-xl text-sm text-left', meta.payment_method === m ? 'border-2 border-brand-600 bg-brand-50' : 'border border-[#DCE1DC]')}>
+              <Icon className="size-4 text-brand-700" /><b>{t}</b><span className="ml-auto text-mut text-xs">{sub}</span>
+            </button>))}
+        </div>
+        {meta.payment_method === 'wallet' && quote && Number(quote.total) > balance && <p className="text-xs text-red-600 mt-2">Not enough credit. <Link to="/partner/wallet" className="font-semibold underline">Top up your wallet</Link>{allowCash ? ' or pay by cash.' : '.'}</p>}
+        {meta.payment_method === 'wallet' && quote && Number(quote.total) <= balance && <p className="text-xs text-mut mt-2">After this order: {money(balance - Number(quote.total), cur)}</p>}
+        {meta.payment_method === 'cash' && <p className="text-xs text-mut mt-2">Your order is saved and the goods are set aside for you. We release them for {meta.fulfilment === 'delivery' ? 'delivery' : 'collection'} once your cash payment is recorded.</p>}
+        <Button variant="primary" size="lg" className="w-full mt-4" busy={busy} disabled={!quote || (meta.payment_method === 'wallet' && Number(quote.total) > balance)} onClick={place}>{meta.payment_method === 'cash' ? 'Place order · pay by cash' : 'Place order'}</Button>
       </Card>
     </div>
   )
@@ -175,9 +185,16 @@ function Orders() {
   const { data, loading } = useApi('/partner/orders', { page, status })
   const [open, setOpen] = useState(null)
   const detail = useApi(open ? `/partner/orders/${open}` : null)
+  const wallet = useApi('/partner/wallet')
+  const [busy, setBusy] = useState(false)
+  const payWallet = async () => {
+    setBusy(true)
+    try { const o = await api(`/partner/orders/${open}/pay-wallet`, { method: 'POST' }); detail.setData(o); wallet.reload(); toast('Paid from wallet. Your order is released.') } catch (e) { toast(e.message, 'error') } finally { setBusy(false) }
+  }
+  const d = detail.data
   return (
     <div>
-      <PageHeader title="My orders" actions={<Tabs value={status} onChange={(s) => { setStatus(s); setPage(1) }} items={[['', 'All'], ['confirmed', 'Confirmed'], ['packing', 'Packing'], ['out_for_delivery', 'On the way'], ['completed', 'Completed']]} />} />
+      <PageHeader title="My orders" actions={<Tabs value={status} onChange={(s) => { setStatus(s); setPage(1) }} items={[['', 'All'], ['pending_payment', 'Awaiting payment'], ['confirmed', 'Confirmed'], ['packing', 'Packing'], ['out_for_delivery', 'On the way'], ['completed', 'Completed']]} />} />
       <Card className="overflow-hidden">
         <Table loading={loading} rows={data?.results} onRowClick={(o) => setOpen(o.number)} columns={[
           { label: 'Order', render: (o) => <b>{o.number}</b> }, { label: 'Date', render: (o) => dateTime(o.created_at) },
@@ -187,7 +204,14 @@ function Orders() {
         <Pager data={data} page={page} setPage={setPage} />
       </Card>
       <Modal open={!!open} onClose={() => setOpen(null)} title={open} wide>
-        {!detail.data ? <Loading /> : <OrderLines o={detail.data} />}
+        {!d ? <Loading /> : <>
+          {d.status === 'pending_payment' && (
+            <div className="mb-4 rounded-xl bg-amber-50 border border-amber-200 p-4 flex flex-wrap items-center gap-3 justify-between">
+              <div className="text-sm"><b>Awaiting cash payment · {money(d.total, d.currency)}</b><div className="text-mut text-[13px]">Goods are set aside for you and released once we record your payment.</div></div>
+              {Number(wallet.data?.balance || 0) >= Number(d.total) && <Button variant="primary" icon={Wallet} busy={busy} onClick={payWallet}>Pay from wallet instead</Button>}
+            </div>)}
+          <OrderLines o={d} />
+        </>}
       </Modal>
     </div>
   )

@@ -47,3 +47,37 @@ class AuditEvent(models.Model):
 
     def delete(self, *args, **kwargs):
         raise RuntimeError("Audit events cannot be deleted")
+
+
+class ApiLog(models.Model):
+    """Every API call: who, what, when, from where, how it ended. Append-only.
+
+    Complements AuditEvent (which records the business meaning of each change, hash-chained):
+    this one records the raw request trail, including reads and refused/failed calls.
+    """
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+    request_id = models.CharField(max_length=32, db_index=True)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    user_label = models.CharField(max_length=200, blank=True, db_index=True)
+    role = models.CharField(max_length=10, blank=True, db_index=True)
+    method = models.CharField(max_length=7, db_index=True)
+    path = models.CharField(max_length=300, db_index=True)
+    query = models.CharField(max_length=500, blank=True)
+    status = models.PositiveSmallIntegerField(db_index=True)
+    duration_ms = models.PositiveIntegerField()
+    ip = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.CharField(max_length=300, blank=True)
+    body = models.JSONField(null=True, blank=True, help_text="Request data with passwords/tokens removed")
+    error = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        ordering = ["-id"]
+        indexes = [models.Index(fields=["user", "-created_at"])]
+
+    def save(self, *a, **k):
+        if self.pk:
+            raise ValueError("API log entries can't be changed.")
+        return super().save(*a, **k)
+
+    def delete(self, *a, **k):
+        raise ValueError("API log entries can't be deleted (they expire after the retention period).")

@@ -9,7 +9,7 @@ import { date, dateTime, money } from '../../lib/format'
 import { useApi, useDebounced } from '../../lib/hooks'
 import { OrderDrawer } from './Orders'
 
-const blankReseller = { company_name: '', registration_no: '', contact_name: '', email: '', phone: '', address: '', country: 'SG', tier: '', notes: '', is_active: true }
+const blankReseller = { company_name: '', registration_no: '', contact_name: '', email: '', phone: '', address: '', country: 'SG', tier: '', notes: '', is_active: true, allow_cash: true }
 
 function ResellerForm({ value, onChange, tiers, create }) {
   const set = (k) => (e) => onChange({ ...value, [k]: e?.target ? e.target.value : e })
@@ -28,6 +28,7 @@ function ResellerForm({ value, onChange, tiers, create }) {
         <Select value={value.tier || ''} onChange={set('tier')}><option value="">No tier (base / custom prices)</option>{tiers?.map((t) => <option key={t.id} value={t.id}>{t.name} · −{Number(t.discount_percent)}%</option>)}</Select>
       </Field>
       <Field label="Status"><div className="h-10 flex items-center gap-2"><Toggle checked={value.is_active} onChange={set('is_active')} /><span className="text-sm">{value.is_active ? 'Active' : 'Suspended'}</span></div></Field>
+      <Field label="Cash orders" hint="Goods are held until you record the cash"><div className="h-10 flex items-center gap-2"><Toggle checked={value.allow_cash !== false} onChange={set('allow_cash')} /><span className="text-sm">{value.allow_cash !== false ? 'Allowed' : 'Wallet only'}</span></div></Field>
       <Field label="Internal notes" className="sm:col-span-2"><Textarea value={value.notes} onChange={set('notes')} rows={2} /></Field>
     </div>
   )

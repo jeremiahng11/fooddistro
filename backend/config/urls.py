@@ -8,7 +8,7 @@ from django.views.decorators.cache import never_cache
 from rest_framework.routers import DefaultRouter
 
 from accounts import views as acc
-from audit.views import AuditEventViewSet
+from audit.views import ApiLogViewSet, AuditEventViewSet
 from catalog import views as cat
 from sales import views as sales
 from wallets import views as wal
@@ -30,6 +30,7 @@ admin_router.register("price-rules", sales.PriceRuleViewSet, basename="price-rul
 admin_router.register("wallets", wal.AdminWalletViewSet, basename="wallets")
 admin_router.register("credit-requests", wal.CreditRequestViewSet, basename="credit-requests")
 admin_router.register("audit", AuditEventViewSet, basename="audit")
+admin_router.register("api-log", ApiLogViewSet, basename="api-log")
 
 shop_router = DefaultRouter(trailing_slash=False)
 shop_router.register("orders", sales.ShopOrderViewSet, basename="shop-orders")

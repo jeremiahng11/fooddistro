@@ -183,6 +183,12 @@ class StockLevel(models.Model):
     class Meta:
         unique_together = [("variant", "location")]
         indexes = [models.Index(fields=["location", "is_listed"])]
+        constraints = [
+            # The database itself refuses stock figures that can't be real.
+            models.CheckConstraint(condition=models.Q(on_hand__gte=0), name="stock_on_hand_not_negative"),
+            models.CheckConstraint(condition=models.Q(reserved__gte=0), name="stock_reserved_not_negative"),
+            models.CheckConstraint(condition=models.Q(reserved__lte=models.F("on_hand")), name="stock_reserved_within_on_hand"),
+        ]
 
     @property
     def available(self):
@@ -203,8 +209,10 @@ class StockMovement(models.Model):
     variant = models.ForeignKey(Variant, on_delete=models.PROTECT, related_name="movements")
     location = models.ForeignKey(Location, on_delete=models.PROTECT, related_name="movements")
     kind = models.CharField(max_length=14, choices=Kind.choices, db_index=True)
-    quantity = models.IntegerField(help_text="Signed change to on-hand (reserve/release change reserved)")
+    quantity = models.IntegerField(help_text="Signed change to on-hand")
     on_hand_after = models.IntegerField()
+    reserved_change = models.IntegerField(default=0, help_text="Signed change to reserved (held for open orders)")
+    reserved_after = models.IntegerField(default=0)
     reference = models.CharField(max_length=80, blank=True)
     batch = models.CharField(max_length=40, blank=True)
     expiry = models.DateField(null=True, blank=True)

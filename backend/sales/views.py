@@ -175,6 +175,12 @@ class PartnerOrderViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, view
         qs = _orders_qs().filter(reseller=self.request.user.reseller)
         return qs.prefetch_related("lines") if self.action == "retrieve" else qs
 
+    @action(detail=True, methods=["post"], url_path="pay-wallet")
+    def pay_wallet(self, request, number=None):
+        o = self.get_object()
+        checkout.pay_from_wallet(request, o.pk, request.user.reseller)
+        return Response(OrderSerializer(Order.objects.prefetch_related("lines").get(pk=o.pk)).data)
+
 
 class PartnerPickupViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     """Webstore orders customers chose to collect at this reseller's store."""
@@ -233,13 +239,8 @@ class AdminOrderViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
 
     @action(detail=True, methods=["post"])
     def mark_paid(self, request, pk=None):
-        o = get_object_or_404(Order, pk=pk)
-        if o.payment_status != "unpaid":
-            raise BusinessError("Order is not awaiting payment.")
-        o.payment_status = "paid"
-        o.payment_reference = (request.data.get("reference") or "")[:80]
-        o.save(update_fields=["payment_status", "payment_reference", "updated_at"])
-        audit.log(request, "order.marked_paid", o, summary=o.payment_reference, after={"payment_status": "paid"})
+        get_object_or_404(Order, pk=pk)
+        checkout.record_payment(request, int(pk), request.data.get("reference") or "")
         return Response(OrderSerializer(Order.objects.prefetch_related("lines").get(pk=pk)).data)
 
     @action(detail=False)

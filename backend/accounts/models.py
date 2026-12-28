@@ -62,6 +62,7 @@ class Reseller(models.Model):
     currency = models.CharField(max_length=3, choices=CURRENCIES, default="SGD", editable=False)
     tier = models.ForeignKey(PriceTier, null=True, blank=True, on_delete=models.SET_NULL, related_name="resellers")
     is_active = models.BooleanField(default=True)
+    allow_cash = models.BooleanField(default=True, help_text="May place orders paid by cash; goods are held until the cash is recorded.")
     notes = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

@@ -8,6 +8,53 @@ import { useApi, useDebounced } from '../../lib/hooks'
 const TYPE_COLOR = { admin: 'purple', reseller: 'orange', customer: 'blue', system: 'gray', anonymous: 'gray' }
 
 export function Audit() {
+  const [view, setView] = useState('events')
+  const switcher = <Tabs value={view} onChange={setView} items={[['events', 'Business events'], ['api', 'API calls']]} />
+  return view === 'api' ? <ApiCalls switcher={switcher} /> : <AuditEvents switcher={switcher} />
+}
+
+const METHOD_COLOR = { GET: 'blue', POST: 'green', PATCH: 'amber', PUT: 'amber', DELETE: 'red' }
+
+function ApiCalls({ switcher }) {
+  const [f, setF] = useState({ role: '', method: '', writes: '', errors: '', search: '', created_at__gte: '' })
+  const [page, setPage] = useState(1)
+  const search = useDebounced(f.search)
+  const { data, loading } = useApi('/admin/api-log', { ...f, search, page })
+  const [sel, setSel] = useState(null)
+  const set = (k) => (v) => { setF({ ...f, [k]: v?.target ? v.target.value : v }); setPage(1) }
+  return (
+    <div>
+      <PageHeader title="Audit trail" sub="Every API call made to the system: who, what, when, from where and the result. Passwords and tokens are never stored. Read-only."
+        actions={<><div className="mr-2">{switcher}</div><Button icon={Download} onClick={() => download('/admin/api-log/export', { ...f, search }, 'api-calls.csv')}>Export CSV</Button></>} />
+      <div className="flex flex-wrap gap-2 mb-3">
+        <Tabs value={f.role} onChange={set('role')} items={[['', 'Everyone'], ['admin', 'Admins'], ['reseller', 'Resellers'], ['customer', 'Customers']]} />
+        <Tabs value={f.writes || f.errors ? (f.writes ? 'writes' : 'errors') : ''} onChange={(v) => { setF({ ...f, writes: v === 'writes' ? '1' : '', errors: v === 'errors' ? '1' : '' }); setPage(1) }} items={[['', 'All calls'], ['writes', 'Changes only'], ['errors', 'Refused / failed']]} />
+        <Input type="date" value={f.created_at__gte} onChange={set('created_at__gte')} className="w-auto" />
+        <SearchInput value={f.search} onChange={set('search')} placeholder="User, path, IP, error" className="w-full sm:w-64 sm:ml-auto" />
+      </div>
+      <Card className="overflow-hidden">
+        <Table loading={loading} rows={data?.results} onRowClick={setSel} columns={[
+          { label: 'Time', render: (e) => <span className="font-mono text-xs text-mut">{new Date(e.created_at).toLocaleString('en-SG')}</span> },
+          { label: 'User', render: (e) => <div className="leading-tight"><b className="text-[13px]">{e.user_label || 'Not signed in'}</b>{e.role && <div><Badge color={TYPE_COLOR[e.role]} className="h-[18px] text-[10px]">{e.role}</Badge></div>}</div> },
+          { label: 'Call', nowrap: false, render: (e) => <div className="flex items-center gap-2 min-w-0"><Badge color={METHOD_COLOR[e.method] || 'gray'} className="h-[18px] text-[10px] font-mono">{e.method}</Badge><span className="font-mono text-xs break-all">{e.path}{e.query && <span className="text-mut">?{e.query}</span>}</span></div> },
+          { label: 'Result', render: (e) => <div className="leading-tight"><b className={`text-[13px] ${e.status >= 400 ? 'text-red-600' : 'text-brand-700'}`}>{e.status}</b>{e.error && <div className="text-xs text-red-600 truncate max-w-[220px]">{e.error}</div>}</div> },
+          { label: 'Time taken', align: 'right', render: (e) => <span className="text-xs text-mut tabular">{e.duration_ms} ms</span> },
+          { label: 'IP', render: (e) => <span className="font-mono text-xs text-mut">{e.ip || '—'}</span> }]} />
+        <Pager data={data} page={page} setPage={setPage} />
+      </Card>
+      <Modal open={!!sel} onClose={() => setSel(null)} side title={sel ? `${sel.method} ${sel.status}` : ''}>
+        {sel && (
+          <div className="space-y-3 text-sm">
+            {[['Path', sel.path + (sel.query ? `?${sel.query}` : '')], ['By', sel.user_label ? `${sel.user_label} (${sel.role || 'not signed in'})` : 'Not signed in'], ['Time', dateTime(sel.created_at)], ['Result', `${sel.status}${sel.error ? ` · ${sel.error}` : ''}`], ['Took', `${sel.duration_ms} ms`], ['IP', sel.ip], ['Device', sel.user_agent], ['Request ID', sel.request_id]].map(([k, v]) => v ? <div key={k} className="flex gap-3"><span className="w-20 text-mut shrink-0">{k}</span><span className="break-words min-w-0">{v}</span></div> : null)}
+            {sel.body && <div><div className="text-xs font-semibold mb-1">Data sent</div><pre className="rounded-xl bg-[#F6F7F4] p-3 font-mono text-xs whitespace-pre-wrap break-words">{JSON.stringify(sel.body, null, 2)}</pre></div>}
+          </div>
+        )}
+      </Modal>
+    </div>
+  )
+}
+
+function AuditEvents({ switcher }) {
   const [f, setF] = useState({ actor_type: '', action__startswith: '', search: '', created_at__gte: '' })
   const [page, setPage] = useState(1)
   const search = useDebounced(f.search)
@@ -19,7 +66,7 @@ export function Audit() {
   return (
     <div>
       <PageHeader title="Audit trail" sub="Every action by admins, resellers, customers and the system. Read-only: entries can't be edited or deleted."
-        actions={<><Button icon={ShieldCheck} onClick={check}>Verify integrity</Button><Button icon={Download} onClick={() => download('/admin/audit/export', { ...f, search }, 'audit-trail.csv')}>Export CSV</Button></>} />
+        actions={<><div className="mr-2">{switcher}</div><Button icon={ShieldCheck} onClick={check}>Verify integrity</Button><Button icon={Download} onClick={() => download('/admin/audit/export', { ...f, search }, 'audit-trail.csv')}>Export CSV</Button></>} />
       {verify && verify !== '…' && (
         <div className={`mb-3 rounded-xl px-4 py-3 text-sm flex items-center gap-2 ${verify.ok ? 'bg-brand-50 text-brand-800' : 'bg-red-50 text-red-700'}`}>
           {verify.ok ? <ShieldCheck className="size-4" /> : <ShieldAlert className="size-4" />}

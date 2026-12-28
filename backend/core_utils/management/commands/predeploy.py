@@ -13,3 +13,4 @@ class Command(BaseCommand):
     def handle(self, *args, **opts):
         call_command("migrate", interactive=False, verbosity=1)
         call_command("bootstrap")
+        call_command("prune_api_log")

@@ -64,6 +64,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "audit.middleware.ApiLogMiddleware",       # logs every /api/ call (see Admin › Audit trail › API calls)
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -158,6 +159,10 @@ GOOGLE_CLIENT_ID = env("GOOGLE_CLIENT_ID", "")
 STRIPE_SECRET_KEY = env("STRIPE_SECRET_KEY", "")
 STRIPE_WEBHOOK_SECRET = env("STRIPE_WEBHOOK_SECRET", "")
 SITE_URL = env("SITE_URL", "")
+
+# Full API call log (every request, reads included). Kept this many days, pruned on each deploy.
+API_LOG = env("API_LOG", "1") == "1"
+API_LOG_DAYS = int(env("API_LOG_DAYS", "365"))
 STRIPE_API_BASE = env("STRIPE_API_BASE", "")   # only for local testing against a Stripe mock   # e.g. https://shop.example.com; defaults to the request's host
 
 CORS_ALLOWED_ORIGINS = env_list("CORS_ALLOWED_ORIGINS", "http://localhost:5173" if DEBUG else "")

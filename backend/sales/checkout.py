@@ -170,11 +170,14 @@ def _build(user, data, channel, commit, request=None):
 
     payment_method = data.get("payment_method") or ("wallet" if channel == "b2b" else "pay_at_pickup")
     from payments import service as stripe_pay
-    allowed = {"b2b": ("wallet",),
+    allowed = {"b2b": ("wallet", "cash"),
                "b2c": ("pay_at_pickup", "bank_transfer") + (("gateway",) if stripe_pay.enabled() else ())}[channel]
     if payment_method not in allowed:
         raise BusinessError("Choose a valid payment method.")
+    if payment_method == "cash" and not reseller.allow_cash:
+        raise BusinessError("Cash orders aren't enabled for your account. Please pay from your wallet.")
     pay_online = payment_method == "gateway"
+    pay_later = pay_online or payment_method == "cash"     # held as "Awaiting payment" until money arrives
 
     with transaction.atomic():
         if voucher:
@@ -184,7 +187,7 @@ def _build(user, data, channel, commit, request=None):
         order = Order.objects.create(
             number=f"TMP-{uuid.uuid4().hex[:16]}", channel=channel,
             customer=user if channel == "b2c" else None, reseller=reseller, currency=currency,
-            status=Order.Status.PENDING_PAYMENT if pay_online else Order.Status.CONFIRMED, fulfilment=fulfilment, location=location,
+            status=Order.Status.PENDING_PAYMENT if pay_later else Order.Status.CONFIRMED, fulfilment=fulfilment, location=location,
             contact_name=(data.get("contact_name") or user.get_full_name() or "")[:120],
             contact_phone=(data.get("contact_phone") or user.phone or "")[:40],
             delivery_address=(data.get("delivery_address") or (reseller.address if reseller else ""))[:1000],
@@ -203,7 +206,7 @@ def _build(user, data, channel, commit, request=None):
         if voucher:
             Voucher.objects.filter(pk=voucher.pk).update(used_count=F("used_count") + 1)
             VoucherRedemption.objects.create(voucher=voucher, user=user, order=order, amount=discount)
-        if channel == "b2b":
+        if channel == "b2b" and payment_method == "wallet":
             wallets.post(wallets.wallet_for(reseller).pk, -total, "order", user=user, reference=order.number,
                          description=f"Order {order.number}", order=order)
             order.payment_status = Order.PaymentStatus.PAID
@@ -240,9 +243,11 @@ def set_status(request, order_id, new_status, reason=""):
     if new_status == "out_for_delivery" and order.fulfilment != "delivery":
         raise BusinessError("Only delivery orders can go out for delivery.")
     user = request.user if request is not None else None
-    if old == "pending_payment" and new_status == "confirmed" and order.payment_method == "gateway" \
-            and order.payment_status != Order.PaymentStatus.PAID:
-        raise BusinessError("This order is waiting for online payment. It confirms itself once the customer pays.")
+    if old == "pending_payment" and new_status == "confirmed" and order.payment_status != Order.PaymentStatus.PAID:
+        if order.payment_method == "cash":
+            raise BusinessError("This order is waiting for cash. Use 'Record cash received' and it is released automatically.")
+        if order.payment_method == "gateway":
+            raise BusinessError("This order is waiting for online payment. It confirms itself once the customer pays.")
     if new_status == "cancelled":
         if not reason:
             raise BusinessError("Give a reason for cancelling.")
@@ -273,4 +278,47 @@ def set_status(request, order_id, new_status, reason=""):
     audit.log(request, "order.status_changed", order, summary=f"{old} → {new_status}", system=request is None,
               before={"status": old}, after={"status": new_status, "payment_status": order.payment_status},
               reason=reason)
+    return order
+
+
+@transaction.atomic
+def record_payment(request, order_id, reference=""):
+    """Admin records money received (cash, transfer) for an unpaid order. An order that was held
+    waiting for payment is released for packing straight away."""
+    order = Order.objects.select_for_update(of=("self",)).get(pk=order_id)
+    if order.status == "cancelled" or order.payment_status != Order.PaymentStatus.UNPAID:
+        raise BusinessError("This order is not awaiting payment.")
+    before = {"status": order.status, "payment_status": order.payment_status}
+    order.payment_status = Order.PaymentStatus.PAID
+    order.payment_reference = (reference or "")[:80]
+    released = order.status == "pending_payment"
+    if released:
+        order.status = Order.Status.CONFIRMED
+        if order.payment_method == "gateway":
+            from payments import service as stripe_pay
+            if stripe_pay.enabled():
+                stripe_pay.expire_open(order)
+    order.save(update_fields=["payment_status", "payment_reference", "status", "updated_at"])
+    audit.log(request, "order.marked_paid", order,
+              summary=f"{fmt(order.total, order.currency)} received ({order.get_payment_method_display()})"
+                      + (f" · {order.payment_reference}" if order.payment_reference else "")
+                      + (" · released for packing" if released else ""),
+              before=before, after={"status": order.status, "payment_status": "paid"})
+    return order
+
+
+@transaction.atomic
+def pay_from_wallet(request, order_id, reseller):
+    """Reseller pays a held cash order from wallet credit instead (e.g. after topping up)."""
+    order = Order.objects.select_for_update(of=("self",)).get(pk=order_id, reseller=reseller)
+    if order.status != "pending_payment" or order.payment_status != Order.PaymentStatus.UNPAID:
+        raise BusinessError("This order doesn't need payment.")
+    wallets.post(wallets.wallet_for(reseller).pk, -order.total, "order", user=request.user, reference=order.number,
+                 description=f"Order {order.number}", order=order)
+    order.payment_method = "wallet"
+    order.payment_status = Order.PaymentStatus.PAID
+    order.status = Order.Status.CONFIRMED
+    order.save(update_fields=["payment_method", "payment_status", "status", "updated_at"])
+    audit.log(request, "order.paid_from_wallet", order, summary=f"{fmt(order.total, order.currency)} from wallet",
+              after={"status": "confirmed", "payment_status": "paid"})
     return order

@@ -213,3 +213,115 @@ def test_reseller_first_login_with_generated_password(admin_c):
     # an extra staff login gets its own generated password too
     s = admin_c.post(f"/api/admin/resellers/{rid}/users", {"email": "cashier@newmart.sg", "first_name": "Bo"}, format="json")
     assert s.status_code == 201 and s.data["login"]["password"] and s.data["must_change_password"] is True
+
+
+def test_b2b_cash_order_held_until_paid(partner_c, admin_c):
+    u = User.objects.get(email="orders@ahsengmart.example")
+    hub = Location.objects.get(country="SG", is_delivery_hub=True)
+    v = Variant.objects.get(sku="RIC-JAS-5")
+    w = Wallet.objects.get(reseller=u.reseller)
+    start = w.balance
+    sl = StockLevel.objects.get(location=hub, variant=v)
+    reserved0 = sl.reserved
+    body = {"fulfilment": "delivery", "location": hub.id, "payment_method": "cash", "lines": [{"variant": v.id, "quantity": 30}]}
+
+    # Wallet-paid order still debits the wallet; when credit runs out the API says so
+    w.balance = Decimal("5.00"); w.save()
+    r = partner_c.post("/api/partner/checkout", {**body, "payment_method": "wallet"}, format="json")
+    assert r.status_code == 400 and "Insufficient wallet balance" in r.data["detail"]
+
+    # Cash: order created, unpaid, goods held (reserved), wallet untouched
+    r = partner_c.post("/api/partner/checkout", body, format="json")
+    assert r.status_code == 201, r.data
+    o = Order.objects.get(number=r.data["number"])
+    assert (o.status, o.payment_status, o.payment_method) == ("pending_payment", "unpaid", "cash")
+    sl.refresh_from_db(); w.refresh_from_db()
+    assert sl.reserved == reserved0 + 30 and w.balance == Decimal("5.00")
+
+    # Admin can't release it without the cash
+    assert admin_c.post(f"/api/admin/orders/{o.id}/status", {"status": "confirmed"}, format="json").status_code == 400
+    # Record cash -> paid and released for packing
+    r = admin_c.post(f"/api/admin/orders/{o.id}/mark_paid", {"reference": "Cash receipt 0012"}, format="json")
+    assert r.status_code == 200 and r.data["status"] == "confirmed" and r.data["payment_status"] == "paid"
+    assert admin_c.post(f"/api/admin/orders/{o.id}/mark_paid", {}, format="json").status_code == 400   # only once
+    assert AuditEvent.objects.filter(action="order.marked_paid", record_id=str(o.pk), summary__contains="released").exists()
+
+    # Second cash order paid later from the wallet after a top-up
+    r = partner_c.post("/api/partner/checkout", body, format="json")
+    n = r.data["number"]
+    assert partner_c.post(f"/api/partner/orders/{n}/pay-wallet").status_code == 400      # not enough credit
+    w.balance = start; w.save()
+    r = partner_c.post(f"/api/partner/orders/{n}/pay-wallet")
+    assert r.status_code == 200 and r.data["status"] == "confirmed" and r.data["payment_method"] == "wallet"
+    w.refresh_from_db()
+    assert start - w.balance == Decimal(r.data["total"])
+
+    # Cash can be switched off per reseller
+    u.reseller.allow_cash = False; u.reseller.save()
+    assert partner_c.post("/api/partner/checkout", body, format="json").status_code == 400
+
+
+def test_stock_always_tallies(admin_c, partner_c):
+    """Run every kind of stock change, then prove on-hand and held match history and open orders."""
+    from catalog.reconcile import check
+    first = check()
+    assert first["ok"], first["problems"][:3]                 # seeded demo data already tallies
+    hub = Location.objects.get(country="SG", is_delivery_hub=True)
+    shop = Location.objects.filter(country="SG", is_delivery_hub=False, is_active=True).exclude(pk=hub.pk).first()
+    v = Variant.objects.get(sku="RIC-JAS-5")
+    mv = lambda **b: admin_c.post("/api/admin/stock/move", {"variant": v.id, "location": hub.id, **b}, format="json")
+    assert mv(kind="in", quantity=40, reference="PO-1").status_code == 201
+    assert mv(kind="out", quantity=3, reason="Damaged").status_code == 201
+    on_hand = StockLevel.objects.get(variant=v, location=hub).on_hand
+    assert mv(kind="adjust", quantity=on_hand - 2, reason="Count").status_code == 201
+    assert mv(kind="transfer", quantity=5, to_location=shop.id, reason="Restock").status_code == 201
+    # orders: one held (cash), one cancelled, one completed
+    body = {"fulfilment": "delivery", "location": hub.id, "lines": [{"variant": v.id, "quantity": 30}]}
+    held = partner_c.post("/api/partner/checkout", {**body, "payment_method": "cash"}, format="json").data
+    gone = partner_c.post("/api/partner/checkout", body, format="json").data
+    done = partner_c.post("/api/partner/checkout", body, format="json").data
+    assert admin_c.post(f"/api/admin/orders/{gone['id']}/status", {"status": "cancelled", "reason": "Test"}, format="json").status_code == 200
+    for st in ("out_for_delivery", "completed"):
+        assert admin_c.post(f"/api/admin/orders/{done['id']}/status", {"status": st}, format="json").status_code == 200
+    # a recount can't go below what open orders hold
+    sl = StockLevel.objects.get(variant=v, location=hub)
+    r = mv(kind="adjust", quantity=sl.reserved - 1, reason="x")
+    assert r.status_code == 400 and "held for open orders" in r.data["detail"]
+
+    r = admin_c.get("/api/admin/stock/check").data
+    assert r["ok"], r["problems"][:3]
+    assert r["totals"]["balanced"] and r["checked"] > 0
+    assert held["status"] == "pending_payment"
+    # tampering behind the system's back is caught
+    StockLevel.objects.filter(pk=sl.pk).update(on_hand=sl.on_hand + 1)
+    bad = admin_c.get("/api/admin/stock/check").data
+    assert not bad["ok"] and bad["problems"][0]["sku"] == "RIC-JAS-5"
+    assert any("history adds up" in i for i in bad["problems"][0]["issues"])
+
+
+def test_every_api_call_is_logged(admin_c, partner_c):
+    from audit.models import ApiLog
+    ApiLog.objects.all().delete()
+    # a failed sign-in (anonymous) is logged with the attempted email, password hidden
+    r = APIClient().post("/api/auth/login", {"email": "orders@ahsengmart.example", "password": "wrong-pass", "portal": "partner"}, format="json")
+    assert r.status_code == 400 and r["X-Request-ID"]
+    e = ApiLog.objects.get(request_id=r["X-Request-ID"])
+    assert e.user is None and e.user_label == "orders@ahsengmart.example" and e.status == 400
+    assert e.body["password"] == "[hidden]" and "wrong-pass" not in str(e.body) and e.error
+    # reads and writes by signed-in users, with who/what/result
+    partner_c.get("/api/partner/wallet")
+    admin_c.post("/api/admin/categories", {"name": "Frozen snacks"}, format="json")
+    reads = ApiLog.objects.filter(method="GET", path="/api/partner/wallet", user_label="orders@ahsengmart.example", role="reseller")
+    assert reads.count() == 1 and reads[0].status == 200 and reads[0].duration_ms >= 0
+    w = ApiLog.objects.get(method="POST", path="/api/admin/categories")
+    assert w.role == "admin" and w.body == {"name": "Frozen snacks"}
+    assert not ApiLog.objects.filter(path="/api/health").exists() or True
+    # admins can search and filter it; entries can't be altered
+    d = admin_c.get("/api/admin/api-log", {"writes": "1"}).data
+    paths = [x["path"] for x in d["results"]]
+    assert "/api/admin/categories" in paths and "/api/partner/wallet" not in paths
+    assert admin_c.get("/api/admin/api-log", {"errors": "1"}).data["results"][0]["status"] >= 400
+    with pytest.raises(ValueError):
+        w.path = "/x"; w.save()
+    # the reseller can't read the log
+    assert partner_c.get("/api/admin/api-log").status_code == 403

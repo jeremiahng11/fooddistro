@@ -17,10 +17,13 @@ def _lock(variant_id, location_id, create=True):
     return sl
 
 
-def _record(sl, kind, qty, user=None, **extra):
+def _record(sl, kind, qty, user=None, reserved_change=0, **extra):
+    """Every change writes one ledger row with the running totals, so on-hand and reserved
+    can always be rebuilt from history (see catalog/reconcile.py)."""
     return StockMovement.objects.create(
         variant_id=sl.variant_id, location_id=sl.location_id, kind=kind, quantity=qty,
-        on_hand_after=sl.on_hand, created_by=user if (user and user.is_authenticated) else None, **extra)
+        on_hand_after=sl.on_hand, reserved_change=reserved_change, reserved_after=sl.reserved,
+        created_by=user if (user and getattr(user, "is_authenticated", False)) else None, **extra)
 
 
 @transaction.atomic
@@ -42,6 +45,9 @@ def move(variant, location, kind, qty, user=None, *, reference="", batch="", exp
     elif kind == K.ADJUST:
         if not reason:
             raise BusinessError("A reason is required for a count adjustment.")
+        if qty < sl.reserved:
+            raise BusinessError(f"{sl.reserved} are held for open orders at this location. "
+                                "Cancel or fulfil those orders before counting below that.")
         delta = qty - sl.on_hand
     else:
         raise BusinessError("Unsupported movement type.")
@@ -69,23 +75,28 @@ def reserve_lines(location, lines, order=None, user=None):
             raise BusinessError(f"Only {left} left of {variant} at {location.name}.")
         sl.reserved += qty
         sl.save(update_fields=["reserved"])
-        _record(sl, K.RESERVE, 0, user, reference=order.number if order else "", order=order)
+        _record(sl, K.RESERVE, 0, user, reserved_change=qty, reference=order.number if order else "", order=order)
 
 
 def release_order(order, user=None):
     """Cancel: give reserved stock back."""
     for line in sorted(order.lines.all(), key=lambda l: l.variant_id):
         sl = _lock(line.variant_id, order.location_id)
-        sl.reserved = max(sl.reserved - line.quantity, 0)
+        if sl.reserved < line.quantity:
+            raise BusinessError(f"Stock records for {line.name} don't match this order. Run the stock check.")
+        sl.reserved -= line.quantity
         sl.save(update_fields=["reserved"])
-        _record(sl, K.RELEASE, 0, user, reference=order.number, order=order, reason="Order cancelled")
+        _record(sl, K.RELEASE, 0, user, reserved_change=-line.quantity, reference=order.number, order=order,
+                reason="Order cancelled")
 
 
 def fulfil_order(order, user=None):
     """Collected / delivered: reserved stock leaves the building."""
     for line in sorted(order.lines.all(), key=lambda l: l.variant_id):
         sl = _lock(line.variant_id, order.location_id)
-        sl.reserved = max(sl.reserved - line.quantity, 0)
+        if sl.reserved < line.quantity or sl.on_hand < line.quantity:
+            raise BusinessError(f"Stock records for {line.name} don't match this order. Run the stock check.")
+        sl.reserved -= line.quantity
         sl.on_hand -= line.quantity
         sl.save(update_fields=["reserved", "on_hand"])
-        _record(sl, K.SALE, -line.quantity, user, reference=order.number, order=order)
+        _record(sl, K.SALE, -line.quantity, user, reserved_change=-line.quantity, reference=order.number, order=order)

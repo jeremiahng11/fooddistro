@@ -154,6 +154,7 @@ class Order(models.Model):
         PAY_AT_PICKUP = "pay_at_pickup", "Pay at pickup / on delivery"
         BANK_TRANSFER = "bank_transfer", "PayNow / bank transfer"
         GATEWAY = "gateway", "Card / PayNow online"
+        CASH = "cash", "Cash (goods released once paid)"
 
     class PaymentStatus(models.TextChoices):
         UNPAID = "unpaid"
