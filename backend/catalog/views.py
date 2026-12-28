@@ -18,7 +18,8 @@ from core_utils.permissions import AdminPerm, admin_has
 from sales.models import SiteConfig
 
 from . import stock
-from .models import Category, Item, Location, StockLevel, StockMovement, Variant
+from . import images as img
+from .models import Category, Item, ItemImage, Location, StockLevel, StockMovement, StoredFile, Variant
 from .serializers import (AdminItemSerializer, CategorySerializer, LocationSerializer, PublicLocationSerializer,
                           StockLevelSerializer, StockMovementSerializer)
 
@@ -73,9 +74,22 @@ def _variant_payload(v, currency, stock_by_variant=None, ctx=None):
     return d
 
 
+def primary_image(item, full=False):
+    ims = list(item.images.all())
+    if ims:
+        return ims[0].image.url if full else ims[0].thumb.url
+    return item.image_url
+
+
+def images_payload(item):
+    return [{"id": i.id, "url": i.image.url, "thumb": i.thumb.url, "width": i.width, "height": i.height, "alt": i.alt}
+            for i in item.images.all()]
+
+
 def item_list_payload(qs, currency, location=None, ctx=None):
     stock_qs = StockLevel.objects.filter(location=location) if location else StockLevel.objects.none()
     qs = qs.select_related("category").prefetch_related(
+        "images",
         Prefetch("variants", queryset=Variant.objects.filter(is_active=True).prefetch_related(
             "prices", Prefetch("stock", queryset=stock_qs, to_attr="loc_stock"))))
     out = []
@@ -91,7 +105,7 @@ def item_list_payload(qs, currency, location=None, ctx=None):
         listed = location is None or any(s.is_listed for v in it.variants.all() for s in v.loc_stock)
         if not listed:
             continue
-        out.append({"id": it.id, "slug": it.slug, "name": it.name, "emoji": it.emoji, "image_url": it.image_url,
+        out.append({"id": it.id, "slug": it.slug, "name": it.name, "emoji": it.emoji, "image_url": primary_image(it),
                     "storage": it.storage, "category": it.category_id, "category_name": it.category.name,
                     "featured": it.featured, "tags": it.tags, "variants": variants,
                     "available": any(v.get("available", True) for v in variants)})
@@ -143,6 +157,7 @@ def public_item_detail(request, slug):
             return Response({"detail": "Not sold in this currency."}, status=404)
         d = payload[0]
         d["description"] = item.description
+        d["images"] = images_payload(item)
         # Where each variant can be collected (same currency only)
         levels = (StockLevel.objects.filter(variant__item=item, is_listed=True, location__is_active=True,
                                             location__currency=currency)
@@ -205,6 +220,7 @@ class ItemViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = Item.objects.select_related("category").prefetch_related(
+            "images",
             Prefetch("variants", queryset=Variant.objects.filter(is_active=True).prefetch_related("prices", "stock")))
         loc = self.request.GET.get("location")
         if loc:
@@ -251,6 +267,67 @@ class ItemViewSet(viewsets.ModelViewSet):
             audit.log(self.request, "item.deleted", item, before=self._snap(item))
             item.delete()
         bump_catalog()
+
+
+    # ---------------- photos
+    @action(detail=True, methods=["get", "post"], url_path="images")
+    def images(self, request, pk=None):
+        item = self.get_object()
+        if request.method == "POST":
+            files = request.FILES.getlist("files") or request.FILES.getlist("file")
+            if not files:
+                raise BusinessError("Choose at least one photo.")
+            if item.images.count() + len(files) > 12:
+                raise BusinessError("An item can have up to 12 photos.")
+            start = (item.images.order_by("-sort").values_list("sort", flat=True).first() or 0) + 1
+            made = []
+            for i, f in enumerate(files):
+                full, thumb, (w, h) = img.process(f)
+                im = ItemImage(item=item, width=w, height=h, sort=start + i, uploaded_by=request.user,
+                               alt=item.name[:160])
+                im.image.save(full.name, full, save=False)
+                im.thumb.save(thumb.name, thumb, save=False)
+                im.save()
+                made.append(im)
+            audit.log(request, "item.images_uploaded", item, summary=f"{len(made)} photo(s)",
+                      after={"images": [m.image.name for m in made]})
+            bump_catalog()
+        return Response(images_payload(Item.objects.prefetch_related("images").get(pk=item.pk)))
+
+    @action(detail=True, methods=["delete"], url_path=r"images/(?P<image_id>\d+)")
+    def delete_image(self, request, pk=None, image_id=None):
+        item = self.get_object()
+        im = get_object_or_404(ItemImage, pk=image_id, item=item)
+        name = im.image.name
+        im.delete()
+        audit.log(request, "item.image_deleted", item, before={"image": name})
+        bump_catalog()
+        return Response(images_payload(Item.objects.prefetch_related("images").get(pk=item.pk)))
+
+    @action(detail=True, methods=["post"], url_path="images/reorder")
+    def reorder_images(self, request, pk=None):
+        item = self.get_object()
+        order = [int(x) for x in request.data.get("order", [])]
+        for i, iid in enumerate(order):
+            ItemImage.objects.filter(pk=iid, item=item).update(sort=i)
+        audit.log(request, "item.images_reordered", item, after={"order": order})
+        bump_catalog()
+        return Response(images_payload(Item.objects.prefetch_related("images").get(pk=item.pk)))
+
+
+def media_view(request, name):
+    """Serve an uploaded file from the database. URLs are content-hashed, so cache forever."""
+    from django.http import Http404, HttpResponse, HttpResponseNotModified
+    etag = f'"{name.rsplit("/", 1)[-1]}"'
+    if request.headers.get("If-None-Match") == etag:
+        return HttpResponseNotModified()
+    f = StoredFile.objects.filter(name=name).only("content", "content_type").first()
+    if f is None:
+        raise Http404
+    resp = HttpResponse(bytes(f.content), content_type=f.content_type)
+    resp["Cache-Control"] = "public, max-age=31536000, immutable"
+    resp["ETag"] = etag
+    return resp
 
 
 class LocationViewSet(AuditedModelViewSet):

@@ -91,7 +91,8 @@ api = [
 urlpatterns = [
     path("api/", include(api)),
     path("django-admin/", admin.site.urls),
+    re_path(r"^media/(?P<name>.+)$", cat.media_view),
     # client-side routes only: anything that looks like a file (has an extension) or lives under
     # /assets/ is NOT answered with index.html, so a missing asset is a clean 404.
-    re_path(r"^(?!api/|static/|django-admin/|assets/)(?!.*\.[a-zA-Z0-9]{2,5}$).*$", spa),
+    re_path(r"^(?!api/|static/|media/|django-admin/|assets/)(?!.*\.[a-zA-Z0-9]{2,5}$).*$", spa),
 ]

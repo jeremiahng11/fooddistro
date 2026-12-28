@@ -1,5 +1,5 @@
-import { ArrowDown, ArrowUp, ChevronLeft, Copy, Home, Package, Plus, Store, Trash2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Copy, Home, ImagePlus, Package, Plus, Store, Trash2, Upload } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { FoodTile } from '../../components/bits'
 import { Badge, Button, Card, Checkbox, Empty, Field, Input, Loading, Modal, PageHeader, Pager, SearchInput, Select, Table, Tabs, Textarea, Toggle, toast } from '../../components/ui'
@@ -70,7 +70,7 @@ export function Items() {
       </div>
       <Card className="overflow-hidden">
         <Table loading={loading} rows={data?.results} onRowClick={(it) => nav(`/admin/items/${it.id}`)} columns={[
-          { label: 'Item', render: (it) => <div className="flex items-center gap-3"><FoodTile item={it} size={20} className="size-10" rounded="rounded-[10px]" /><div><b>{it.name}</b><div className="text-xs text-mut">{it.category_name}</div></div></div> },
+          { label: 'Item', render: (it) => <div className="flex items-center gap-3"><FoodTile item={{ ...it, image_url: it.images?.[0]?.thumb || it.image_url }} size={20} className="size-10" rounded="rounded-[10px]" /><div><b>{it.name}</b><div className="text-xs text-mut">{it.category_name}</div></div></div> },
           { label: 'Variations', render: (it) => <span>{it.variants.length} <span className="text-mut text-xs">{it.variants.map((v) => v.sku).slice(0, 2).join(', ')}{it.variants.length > 2 ? '…' : ''}</span></span> },
           { label: 'Retail SGD', align: 'right', render: (it) => range(it.variants, 'SGD') },
           { label: 'Retail MYR', align: 'right', render: (it) => range(it.variants, 'MYR') },
@@ -90,6 +90,69 @@ function range(variants, cur) {
   return lo === hi ? money(lo, cur) : `${money(lo, cur)} – ${money(hi, cur)}`
 }
 
+function PhotoManager({ itemId, images, onChange, queued, setQueued, name }) {
+  const [busy, setBusy] = useState(false)
+  const [drag, setDrag] = useState(false)
+  const inputRef = useRef(null)
+  const upload = async (files) => {
+    files = [...files].filter((f) => f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name))
+    if (!files.length) return
+    if (!itemId) { setQueued([...queued, ...files.map((file) => ({ file, preview: URL.createObjectURL(file) }))]); return }
+    const fd = new FormData()
+    files.forEach((f) => fd.append('files', f))
+    setBusy(true)
+    try { onChange(await api(`/admin/items/${itemId}/images`, { method: 'POST', body: fd })); toast(`${files.length} photo${files.length > 1 ? 's' : ''} uploaded`) } catch (e) { toast(e.message, 'error') } finally { setBusy(false) }
+  }
+  const remove = async (im) => {
+    if (!confirm('Delete this photo?')) return
+    try { onChange(await api(`/admin/items/${itemId}/images/${im.id}`, { method: 'DELETE' })) } catch (e) { toast(e.message, 'error') }
+  }
+  const move = async (i, d) => {
+    const arr = [...images]; const j = i + d
+    if (j < 0 || j >= arr.length) return
+    ;[arr[i], arr[j]] = [arr[j], arr[i]]
+    onChange(arr)
+    try { onChange(await api(`/admin/items/${itemId}/images/reorder`, { method: 'POST', body: { order: arr.map((x) => x.id) } })) } catch (e) { toast(e.message, 'error') }
+  }
+  const tiles = itemId ? images.map((im) => ({ key: im.id, src: im.thumb, im })) : queued.map((q, i) => ({ key: `q${i}`, src: q.preview, q }))
+  return (
+    <Card className="p-5">
+      <div className="flex items-center justify-between gap-2 mb-3">
+        <div><b>Photos</b><div className="text-xs text-mut">The first photo is the cover on the webstore. JPG, PNG, WebP or iPhone HEIC, up to 15 MB each, max 12.</div></div>
+        <Button size="sm" icon={Upload} busy={busy} onClick={() => inputRef.current?.click()}>Add photos</Button>
+      </div>
+      <input ref={inputRef} type="file" accept="image/*,.heic,.heif" multiple hidden onChange={(e) => { upload(e.target.files); e.target.value = '' }} />
+      <div onDragOver={(e) => { e.preventDefault(); setDrag(true) }} onDragLeave={() => setDrag(false)}
+        onDrop={(e) => { e.preventDefault(); setDrag(false); upload(e.dataTransfer.files) }}
+        className={`grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-6 gap-3 rounded-xl ${drag ? 'ring-2 ring-brand-500 bg-brand-50' : ''}`}>
+        {tiles.map((t, i) => (
+          <div key={t.key} className="relative group aspect-square rounded-xl overflow-hidden border border-line bg-[#F6F7F4]">
+            <img src={t.src} alt={name} className="w-full h-full object-cover" />
+            {i === 0 && <span className="absolute top-1.5 left-1.5 text-[10px] font-bold bg-brand-800 text-white rounded-full px-2 py-0.5">Cover</span>}
+            <div className="absolute inset-x-0 bottom-0 flex justify-between p-1 bg-gradient-to-t from-black/60 to-transparent opacity-100 sm:opacity-0 group-hover:opacity-100 transition">
+              {t.im ? (
+                <>
+                  <span className="flex gap-1">
+                    <button title="Move left" onClick={() => move(i, -1)} className="size-7 grid place-items-center rounded-md bg-white/90"><ChevronLeft className="size-4" /></button>
+                    <button title="Move right" onClick={() => move(i, 1)} className="size-7 grid place-items-center rounded-md bg-white/90"><ChevronRight className="size-4" /></button>
+                  </span>
+                  <button title="Delete" onClick={() => remove(t.im)} className="size-7 grid place-items-center rounded-md bg-white/90 text-red-600"><Trash2 className="size-4" /></button>
+                </>
+              ) : (
+                <button title="Remove" onClick={() => setQueued(queued.filter((_, j) => j !== i))} className="ml-auto size-7 grid place-items-center rounded-md bg-white/90 text-red-600"><Trash2 className="size-4" /></button>
+              )}
+            </div>
+          </div>
+        ))}
+        <button onClick={() => inputRef.current?.click()} className="aspect-square rounded-xl border-2 border-dashed border-[#CBD3CD] grid place-items-center text-mut hover:border-brand-500 hover:text-brand-700">
+          <span className="text-center text-xs font-semibold"><ImagePlus className="size-6 mx-auto mb-1" />{tiles.length ? 'Add more' : 'Drop photos here or tap to choose'}</span>
+        </button>
+      </div>
+      {!itemId && queued.length > 0 && <p className="text-xs text-mut mt-2">Photos upload when you save the item.</p>}
+    </Card>
+  )
+}
+
 const blankVariant = () => ({ name: '', sku: '', reorder_level: 10, is_active: true, prices: { SGD: { retail_price: '', b2b_price: '' }, MYR: { retail_price: '', b2b_price: '' } }, locations: [] })
 
 export function ItemEditor() {
@@ -101,6 +164,7 @@ export function ItemEditor() {
   const loaded = useApi(isNew ? null : `/admin/items/${id}`)
   const [it, setIt] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [queued, setQueued] = useState([])
   useEffect(() => {
     if (isNew && cats.data && !it) setIt({ name: '', category: cats.data[0]?.id, description: '', emoji: '', image_url: '', storage: 'ambient', is_active: true, featured: false, tags: [], variants: [{ ...blankVariant(), locations: (locs.data || []).map((l) => l.id) }] })
     if (!isNew && loaded.data) setIt(JSON.parse(JSON.stringify(loaded.data)))
@@ -115,6 +179,13 @@ export function ItemEditor() {
     try {
       const body = { ...it, variants: it.variants.map((v) => ({ ...v, prices: Object.fromEntries(Object.entries(v.prices).filter(([, p]) => p && p.retail_price !== '' && p.retail_price != null)) })) }
       const r = isNew ? await api('/admin/items', { method: 'POST', body }) : await api(`/admin/items/${id}`, { method: 'PUT', body })
+      if (isNew && queued.length) {
+        const fd = new FormData()
+        queued.forEach((q) => fd.append('files', q.file))
+        try { await api(`/admin/items/${r.id}/images`, { method: 'POST', body: fd }) } catch (e) { toast(`Item saved, but photos failed: ${e.message}`, 'error') }
+        queued.forEach((q) => URL.revokeObjectURL(q.preview))
+        setQueued([])
+      }
       toast('Item saved'); if (isNew) nav(`/admin/items/${r.id}`, { replace: true }); else setIt(r)
     } catch (e) { toast(e.message, 'error') } finally { setBusy(false) }
   }
@@ -128,14 +199,15 @@ export function ItemEditor() {
         actions={<>{!isNew && <Button variant="danger" onClick={archive}>Archive</Button>}<Button variant="primary" busy={busy} onClick={save}>Save item</Button></>} />
       <div className="grid xl:grid-cols-[1fr_330px] gap-4">
         <div className="space-y-4 min-w-0">
-          <Card className="p-5 grid sm:grid-cols-[120px_1fr] gap-5">
-            <FoodTile item={{ ...it, category: it.category }} size={64} className="size-[120px]" />
+          <PhotoManager itemId={isNew ? null : id} images={it.images || []} queued={queued} setQueued={setQueued}
+            onChange={(images) => setIt((x) => ({ ...x, images }))} name={it.name} />
+          <Card className="p-5">
             <div className="grid sm:grid-cols-2 gap-3">
               <Field label="Item name" className="sm:col-span-2" required><Input value={it.name} onChange={set('name')} /></Field>
               <Field label="Category"><Select value={it.category} onChange={(e) => setIt({ ...it, category: Number(e.target.value) })}>{cats.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
               <Field label="Storage"><Select value={it.storage} onChange={set('storage')}><option value="ambient">Ambient</option><option value="chilled">Chilled</option><option value="frozen">Frozen</option></Select></Field>
               <Field label="Emoji"><Input value={it.emoji} onChange={set('emoji')} placeholder="🥟" /></Field>
-              <Field label="Image URL" hint="Paste a hosted image link (optional)"><Input value={it.image_url} onChange={set('image_url')} /></Field>
+              <Field label="Image URL (optional)" hint="Only used when no photo is uploaded"><Input value={it.image_url} onChange={set('image_url')} /></Field>
               <Field label="Description" className="sm:col-span-2"><Textarea value={it.description} onChange={set('description')} rows={2} /></Field>
             </div>
           </Card>

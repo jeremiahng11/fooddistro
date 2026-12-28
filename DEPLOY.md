@@ -37,7 +37,7 @@ Your URL is shown at the top of the `fooddistro` service, e.g. `https://fooddist
 1. Open `/admin` and sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD`.
 2. **Settings**: brand name, delivery fees, GST/SST, wallet top-up limits, approval threshold.
 3. **Pickup locations**: add your warehouse(s). Tick **Delivery hub** on one warehouse per country (SG / MY), or delivery is unavailable there.
-4. **Categories**, then **Items & variations** (prices in SGD and/or MYR, tick where each item is sold).
+4. **Categories**, then **Items & variations**: upload photos, set prices in SGD and/or MYR, tick where each item is sold. Photos are saved in the database, so redeploys never remove them.
 5. **Stock & movements / Scan in / out**: put opening stock in. Items with no stock show as out of stock.
 6. **B2B resellers → New reseller**: creates the reseller and their first Partner Portal login. To make their shop a pickup point, add it under **Pickup locations → Add reseller store**.
 7. **Admins & roles**: invite your team.

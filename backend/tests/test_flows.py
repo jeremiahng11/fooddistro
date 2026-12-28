@@ -142,3 +142,36 @@ def test_audit_chain_intact_and_tamper_detected(admin_c):
     AuditEvent.objects.filter(pk=ev.pk).update(summary="x", reason="tampered")  # direct DB edit
     ok, _, bad = verify_chain()
     assert not ok and bad == ev.pk
+
+
+def test_item_photo_upload_stored_in_database(admin_c, tmp_path):
+    import io
+
+    from PIL import Image
+
+    from catalog.models import Item, ItemImage, StoredFile
+
+    item = Item.objects.first()
+    buf = io.BytesIO()
+    Image.new("RGB", (3000, 2000), (200, 120, 40)).save(buf, "JPEG")
+    buf.seek(0)
+    buf.name = "photo.jpg"
+    r = admin_c.post(f"/api/admin/items/{item.id}/images", {"files": [buf]}, format="multipart")
+    assert r.status_code == 200, r.data
+    assert len(r.data) == 1 and r.data[0]["url"].startswith("/media/items/")
+    im = ItemImage.objects.get(item=item)
+    assert (im.width, im.height) == (1600, 1067)  # resized, aspect kept
+    assert StoredFile.objects.count() == 2  # full + thumbnail, bytes in Postgres (not on disk)
+    # served publicly with long cache
+    resp = APIClient().get(r.data[0]["url"])
+    assert resp.status_code == 200 and resp["Content-Type"] == "image/webp" and "immutable" in resp["Cache-Control"]
+    # webstore shows the photo
+    d = APIClient().get(f"/api/catalog/items/{item.slug}").data
+    assert d["images"][0]["thumb"] == r.data[0]["thumb"]
+    # non-images rejected
+    bad = io.BytesIO(b"not an image")
+    bad.name = "x.jpg"
+    assert admin_c.post(f"/api/admin/items/{item.id}/images", {"files": [bad]}, format="multipart").status_code == 400
+    # delete removes the stored bytes too
+    admin_c.delete(f"/api/admin/items/{item.id}/images/{im.id}")
+    assert StoredFile.objects.count() == 0

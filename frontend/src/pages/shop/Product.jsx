@@ -7,6 +7,29 @@ import { useCart } from '../../lib/cart'
 import { money } from '../../lib/format'
 import { useApi } from '../../lib/hooks'
 
+function Gallery({ item }) {
+  const [i, setI] = useState(0)
+  const imgs = item.images || []
+  if (!imgs.length) return <FoodTile item={item} size={180} className="aspect-square w-full" rounded="rounded-3xl" />
+  const cur = imgs[Math.min(i, imgs.length - 1)]
+  return (
+    <div>
+      <div className="aspect-square w-full rounded-3xl overflow-hidden bg-[#F6F7F4] border border-line">
+        <img src={cur.url} alt={cur.alt || item.name} className="w-full h-full object-cover" />
+      </div>
+      {imgs.length > 1 && (
+        <div className="flex gap-2 mt-3 overflow-x-auto no-scrollbar">
+          {imgs.map((im, j) => (
+            <button key={im.id} onClick={() => setI(j)} className={cx('size-16 md:size-20 shrink-0 rounded-xl overflow-hidden border-2', j === i ? 'border-brand-600' : 'border-transparent')}>
+              <img src={im.thumb} alt="" className="w-full h-full object-cover" loading="lazy" />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function Product() {
   const { slug } = useParams()
   const cart = useCart()
@@ -26,7 +49,7 @@ export default function Product() {
     <div>
       <button onClick={() => nav(-1)} className="flex items-center gap-1 text-sm text-mut mb-4"><ChevronLeft className="size-4" />Back</button>
       <div className="grid md:grid-cols-[1fr_1.1fr_360px] gap-6 md:gap-8">
-        <FoodTile item={item} size={180} className="aspect-square w-full" rounded="rounded-3xl" />
+        <Gallery item={item} />
         <div>
           <Badge color={item.storage === 'frozen' ? 'blue' : item.storage === 'chilled' ? 'blue' : 'gray'}>
             {item.storage === 'frozen' ? <Snowflake className="size-3" /> : <Thermometer className="size-3" />}{item.category_name} · {item.storage}

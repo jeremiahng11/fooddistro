@@ -26,9 +26,14 @@ export default defineConfig({
       },
       workbox: {
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api\//, /^\/django-admin\//, /^\/static\//],
+        navigateFallbackDenylist: [/^\/api\//, /^\/django-admin\//, /^\/static\//, /^\/media\//],
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         runtimeCaching: [
+          { // product photos: URLs are content-hashed, so cache-first is safe
+            urlPattern: ({ url }) => url.pathname.startsWith('/media/'),
+            handler: 'CacheFirst',
+            options: { cacheName: 'media', expiration: { maxEntries: 400, maxAgeSeconds: 60 * 60 * 24 * 60 } },
+          },
           { // catalogue & config: fast from cache, refreshed in background
             urlPattern: ({ url }) => url.pathname.startsWith('/api/catalog') || url.pathname === '/api/config',
             handler: 'StaleWhileRevalidate',

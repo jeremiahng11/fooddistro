@@ -69,6 +69,44 @@ class Item(models.Model):
         return self.name
 
 
+def _image_path(instance, filename):
+    return f"items/{instance.item_id}/{filename}"
+
+
+class StoredFile(models.Model):
+    """Bytes of an uploaded file (see core_utils.dbstorage)."""
+
+    name = models.CharField(max_length=255, unique=True)
+    content = models.BinaryField()
+    content_type = models.CharField(max_length=100)
+    size = models.PositiveIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class ItemImage(models.Model):
+    item = models.ForeignKey(Item, on_delete=models.CASCADE, related_name="images")
+    image = models.FileField(upload_to=_image_path, max_length=255)
+    thumb = models.FileField(upload_to=_image_path, max_length=255)
+    width = models.PositiveIntegerField(default=0)
+    height = models.PositiveIntegerField(default=0)
+    alt = models.CharField(max_length=160, blank=True)
+    sort = models.PositiveSmallIntegerField(default=0)
+    uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                    related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["sort", "id"]
+
+    def delete(self, *a, **k):
+        names = [self.image.name, self.thumb.name]
+        storage = self.image.storage
+        super().delete(*a, **k)
+        for n in names:
+            if n:
+                storage.delete(n)
+
+
 class Variant(models.Model):
     item = models.ForeignKey(Item, on_delete=models.CASCADE, related_name="variants")
     name = models.CharField(max_length=120, help_text="e.g. '20 pcs · Original'")

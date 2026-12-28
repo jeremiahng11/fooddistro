@@ -52,8 +52,9 @@ export async function api(path, { method = 'GET', body, params, raw, signal } = 
   const headers = {}
   const s = session.get()
   if (s?.access) headers.Authorization = `Bearer ${s.access}`
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
-  const res = await fetch(url, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, signal })
+  const isForm = typeof FormData !== 'undefined' && body instanceof FormData
+  if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json'
+  const res = await fetch(url, { method, headers, body: body === undefined ? undefined : isForm ? body : JSON.stringify(body), signal })
   if (res.status === 401 && retry && s?.refresh && !path.includes('/auth/')) {
     if (await refreshToken()) return api(path, { method, body, params, raw, signal }, false)
   }

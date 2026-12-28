@@ -73,12 +73,18 @@ class AdminVariantSerializer(serializers.ModelSerializer):
 class AdminItemSerializer(serializers.ModelSerializer):
     variants = AdminVariantSerializer(many=True, required=False)
     category_name = serializers.CharField(source="category.name", read_only=True)
+    images = serializers.SerializerMethodField()
 
     class Meta:
         model = Item
         fields = ["id", "category", "category_name", "name", "slug", "description", "emoji", "image_url",
-                  "storage", "tags", "is_active", "featured", "sold_count", "created_at", "updated_at", "variants"]
+                  "storage", "tags", "is_active", "featured", "sold_count", "created_at", "updated_at", "variants",
+                  "images"]
         read_only_fields = ["slug", "sold_count", "created_at", "updated_at"]
+
+    def get_images(self, item):
+        return [{"id": i.id, "url": i.image.url, "thumb": i.thumb.url, "width": i.width, "height": i.height}
+                for i in item.images.all()]
 
     def validate_variants(self, variants):
         if not variants:
