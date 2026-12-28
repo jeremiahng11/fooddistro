@@ -69,6 +69,7 @@ services:
 databases:
   - name: fooddistro-db
     plan: basic-1gb
+    diskSizeGB: 10              # room for ~2,500 product photos (~0.6 GB) plus orders/audit data; can grow later, not shrink
     region: singapore
     databaseName: fooddistro
     postgresMajorVersion: "16"

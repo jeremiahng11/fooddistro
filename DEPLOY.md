@@ -76,7 +76,7 @@ Your URL is shown at the top of the `fooddistro` service, e.g. `https://fooddist
 | Resource | Plan |
 |---|---|
 | Web service | Standard |
-| PostgreSQL | Basic-1GB |
+| PostgreSQL | Basic-1GB, 10 GB storage (photos + data) |
 | Key Value | Starter |
 
 To save money on a trial, change the plans in `render.yaml` to `starter` (web) and `basic-256mb` (database) before creating the Blueprint. It works the same but handles fewer users at once.
