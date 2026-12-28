@@ -1,5 +1,5 @@
-import { CheckCircle2, ChevronLeft, ChevronRight, Clock, LogOut, Package, Store, Truck } from 'lucide-react'
-import { useState } from 'react'
+import { CheckCircle2, ChevronLeft, ChevronRight, Clock, CreditCard, LogOut, Package, Store, Truck } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { FoodTile, QR, StatusBadge } from '../../components/bits'
 import GoogleButton from '../../components/GoogleButton'
@@ -99,14 +99,28 @@ export function OrderDetail() {
 
 function OrderView() {
   const { number } = useParams()
-  const { data: o, loading, error, setData } = useApi(`/shop/orders/${number}`)
+  const { data: o, loading, error, setData, reload } = useApi(`/shop/orders/${number}`)
   const [busy, setBusy] = useState(false)
+  const [params] = useSearchParams()
+  const returned = params.get('paid') === '1'
+  const [polls, setPolls] = useState(0)
+  const waiting = o?.status === 'pending_payment'
+  // Back from Stripe: the order page asks Stripe directly, so this usually confirms on the first load.
+  useEffect(() => {
+    if (!returned || !waiting || polls >= 12) return
+    const t = setTimeout(() => { reload(); setPolls((n) => n + 1) }, 2500)
+    return () => clearTimeout(t)
+  }, [returned, waiting, polls, reload])
   if (loading && !o) return <Loading />
   if (error) return <Card><Empty title="Order not found" /></Card>
   const steps = o.fulfilment === 'pickup'
     ? [['confirmed', 'Order confirmed'], ['packing', 'Packing'], ['ready', `Ready at ${o.location_name}`], ['completed', 'Collected']]
     : [['confirmed', 'Order confirmed'], ['packing', 'Packing'], ['out_for_delivery', 'Out for delivery'], ['completed', 'Delivered']]
   const idx = steps.findIndex(([s]) => s === o.status)
+  const pay = async () => {
+    setBusy(true)
+    try { const r = await api(`/shop/orders/${o.number}/pay`, { method: 'POST' }); window.location.assign(r.payment_url) } catch (e) { toast(e.message, 'error'); setBusy(false); reload() }
+  }
   const cancel = async () => {
     if (!confirm('Cancel this order?')) return
     setBusy(true)
@@ -119,6 +133,13 @@ function OrderView() {
         <div className="space-y-4">
           <Card className="p-5">
             <div className="flex flex-wrap items-center gap-3 justify-between"><div><div className="text-xs text-mut">{dateTime(o.created_at)}</div><h1 className="text-2xl font-bold">{o.number}</h1></div><StatusBadge status={o.status} /></div>
+            {waiting && (returned && polls < 12
+              ? <div className="mt-4 rounded-xl bg-brand-50 p-4 text-sm flex items-center gap-3"><span className="size-4 rounded-full border-2 border-brand-700 border-t-transparent animate-spin shrink-0" />Confirming your payment with Stripe…</div>
+              : <div className="mt-4 rounded-xl bg-amber-50 border border-amber-200 p-4 flex flex-wrap items-center gap-3 justify-between">
+                  <div className="text-sm"><b>Waiting for payment</b><div className="text-mut text-[13px]">{params.get('payment') === 'cancelled' ? 'Payment wasn\'t completed. ' : ''}Your items are held for about 30 minutes.</div></div>
+                  <Button variant="primary" busy={busy} onClick={pay}><CreditCard className="size-4" />Pay {money(o.total, o.currency)}</Button>
+                </div>)}
+            {returned && o.payment_status === 'paid' && o.payment_method === 'gateway' && <div className="mt-4 rounded-xl bg-brand-50 p-3 text-sm text-brand-800 flex items-center gap-2"><CheckCircle2 className="size-4" />Payment received. Thank you!</div>}
             {o.status !== 'cancelled' && (
               <div className="mt-5 space-y-0">
                 {steps.map(([s, label], i) => (
@@ -149,7 +170,7 @@ function OrderView() {
           </Card>
           {['pending_payment', 'confirmed'].includes(o.status) && <Button variant="danger" busy={busy} onClick={cancel}>Cancel order</Button>}
         </div>
-        {o.fulfilment === 'pickup' && o.status !== 'cancelled' && (
+        {o.fulfilment === 'pickup' && !['cancelled', 'pending_payment'].includes(o.status) && (
           <Card className="p-5 text-center self-start">
             <div className="text-xs text-mut">Show this code at the counter</div>
             <div className="my-3"><QR value={o.qr_payload} size={180} /></div>

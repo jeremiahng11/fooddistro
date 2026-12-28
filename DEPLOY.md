@@ -16,6 +16,7 @@ The button (or the steps below) reads `render.yaml` and creates everything for y
    | `ADMIN_EMAIL` | Your login for the Admin Console, e.g. `jeremiah@yourcompany.com` |
    | `ADMIN_PASSWORD` | A strong password (8+ characters). You can change it after signing in. |
    | `GOOGLE_CLIENT_ID` | Leave empty for now (step 4 adds it) |
+   | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Leave empty for now (step 5 adds them) |
 
 5. Click **Deploy Blueprint**.
 
@@ -51,14 +52,36 @@ Your URL is shown at the top of the `fooddistro` service, e.g. `https://fooddist
 3. Copy the **Client ID**. In Render: `fooddistro` → **Environment** → `GOOGLE_CLIENT_ID` → paste → **Save, rebuild and deploy**.
 4. The **Continue with Google** button now appears on the webstore sign-in and sign-up pages.
 
-## 5. Custom domain (optional)
+## 5. Turn on Stripe online payments (optional)
+
+Customers can then pay at checkout by card, PayNow, GrabPay (and FPX for MYR, if your Stripe account supports it), and resellers can top up their wallet instantly. Without Stripe keys the site still works with pay-at-pickup and bank transfer.
+
+1. Sign in at [dashboard.stripe.com](https://dashboard.stripe.com). Start in **Test mode** (toggle at the top) to try it first.
+2. **Developers → API keys**: copy the **Secret key** (`sk_test_…`, later `sk_live_…`).
+3. **Developers → Webhooks → Add endpoint** (in newer dashboards: **Add destination → Webhook endpoint**):
+   - Endpoint URL: `https://fooddistro.onrender.com/api/payments/stripe/webhook` (use your own domain if you added one)
+   - Events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`
+   - Save, then reveal and copy the **Signing secret** (`whsec_…`).
+4. In Render: `fooddistro` → **Environment** → set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` → **Save, rebuild and deploy**.
+5. **Settings → Payment methods** in Stripe: switch on the ones you want (Cards, PayNow, GrabPay…). The checkout page shows whatever is switched on there.
+6. Test: place a webstore order with **Pay online now** and pay with card `4242 4242 4242 4242`, any future date, any CVC. The order turns **Confirmed / paid**, and Stripe → Webhooks shows the delivery as succeeded.
+7. Going live: switch Stripe to live mode, repeat steps 2–3 there (live keys and a live webhook have different values) and update the two variables in Render.
+
+How it behaves:
+- An online order is created as **Awaiting payment** with its stock held. If the customer doesn't pay within 30 minutes, it cancels itself and the stock goes back on sale. Customers can pay again from **My orders** while it's waiting.
+- Cancelling a paid online order (by admin, or by the customer before packing starts) refunds the full amount through Stripe automatically.
+- Every payment, refund and top-up is in the audit trail; admins get a **View in Stripe** link on each paid order.
+- Stripe charges its own fees per payment; see stripe.com/sg/pricing.
+
+## 6. Custom domain (optional)
 
 1. `fooddistro` → **Settings → Custom Domains → Add**, e.g. `shop.yourdomain.com`.
 2. Add the DNS record Render shows (CNAME to `fooddistro.onrender.com`) at your DNS provider. Render issues the HTTPS certificate automatically.
 3. **Environment** → `ALLOWED_HOSTS` → `shop.yourdomain.com` (comma-separate several) → save.
 4. If you use Google sign-in, add the new domain to the Google OAuth client's JavaScript origins.
+5. If you use Stripe, change the webhook URL in Stripe to the new domain.
 
-## 6. Install as an app (PWA)
+## 7. Install as an app (PWA)
 
 - **Android / Chrome**: open the webstore → menu → **Install app**.
 - **iPhone / Safari**: Share → **Add to Home Screen**.

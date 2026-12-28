@@ -50,6 +50,7 @@ INSTALLED_APPS = [
     "wallets",
     "audit",
     "core_utils",
+    "payments",
 ]
 
 MIDDLEWARE = [
@@ -152,6 +153,12 @@ SIMPLE_JWT = {
 }
 
 GOOGLE_CLIENT_ID = env("GOOGLE_CLIENT_ID", "")
+
+# Stripe (online card / PayNow / GrabPay / FPX). Leave empty to hide online payment.
+STRIPE_SECRET_KEY = env("STRIPE_SECRET_KEY", "")
+STRIPE_WEBHOOK_SECRET = env("STRIPE_WEBHOOK_SECRET", "")
+SITE_URL = env("SITE_URL", "")
+STRIPE_API_BASE = env("STRIPE_API_BASE", "")   # only for local testing against a Stripe mock   # e.g. https://shop.example.com; defaults to the request's host
 
 CORS_ALLOWED_ORIGINS = env_list("CORS_ALLOWED_ORIGINS", "http://localhost:5173" if DEBUG else "")
 

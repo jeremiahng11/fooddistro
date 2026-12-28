@@ -1,6 +1,6 @@
-import { BarChart3, Bell, CheckCircle2, History, Home, Package, Plus, QrCode, Repeat, ShoppingCart, Store, Tag, Wallet } from 'lucide-react'
+import { BarChart3, Bell, CheckCircle2, CreditCard, History, Home, Package, Plus, QrCode, Repeat, ShoppingCart, Store, Tag, Wallet } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { Link, Route, Routes, useNavigate } from 'react-router-dom'
+import { Link, Route, Routes, useNavigate, useSearchParams } from 'react-router-dom'
 import { FoodTile, Money, Qty, QR, StatusBadge } from '../../components/bits'
 import PortalLogin from '../../components/PortalLogin'
 import OrderLines from '../../components/OrderLines'
@@ -237,13 +237,35 @@ function WalletPage() {
   const tx = useApi('/partner/wallet/transactions', { kind, page })
   const [top, setTop] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [params, setParams] = useSearchParams()
+  const back = params.get('topup')
+  useEffect(() => {
+    if (!back) return
+    if (back === 'success') {
+      toast('Payment received. Your wallet updates in a few seconds.')
+      // Stripe's confirmation reaches us within seconds; refresh a few times.
+      const ts = [2000, 5000, 10000].map((ms) => setTimeout(() => { w.reload(); tx.reload() }, ms))
+      setParams({}, { replace: true })
+      return () => ts.forEach(clearTimeout)
+    }
+    toast('Top-up cancelled. Nothing was charged.', 'error')
+    setParams({}, { replace: true })
+  }, [back]) // eslint-disable-line react-hooks/exhaustive-deps
   if (w.loading && !w.data) return <Loading />
   const cur = w.data.currency
   const [lo, hi] = cfg.topup[cur].map(Number)
   const presets = cur === 'SGD' ? [500, 1000, 2000, 5000] : [1500, 3000, 6000, 15000]
   const submit = async () => {
     setBusy(true)
-    try { await api('/partner/wallet/topup', { method: 'POST', body: top }); toast('Top-up submitted. We\'ll credit your wallet once we see the payment.'); setTop(null); w.reload() } catch (e) { toast(e.message, 'error') } finally { setBusy(false) }
+    try {
+      if (top.mode === 'card') {
+        const r = await api('/partner/wallet/topup-card', { method: 'POST', body: { amount: top.amount } })
+        window.location.assign(r.payment_url)
+        return
+      }
+      await api('/partner/wallet/topup', { method: 'POST', body: top }); toast('Top-up submitted. We\'ll credit your wallet once we see the payment.'); setTop(null); w.reload()
+    } catch (e) { toast(e.message, 'error') }
+    setBusy(false)
   }
   return (
     <div className="grid xl:grid-cols-[380px_1fr] gap-5">
@@ -258,9 +280,9 @@ function WalletPage() {
           <b className="text-[16px]">Top up credit</b>
           <p className="text-[12.5px] text-mut mt-0.5">Between {money(lo, cur)} and {money(hi, cur)} per top-up</p>
           <div className="grid grid-cols-2 gap-2.5 mt-4">
-            {presets.map((p) => <button key={p} onClick={() => setTop({ amount: p, method: 'paynow', reference: '' })} className="p-3 rounded-xl border border-[#DCE1DC] text-left hover:border-brand-600"><div className="text-xl font-extrabold tabular">{money(p, cur)}</div></button>)}
+            {presets.map((p) => <button key={p} onClick={() => setTop({ amount: p, method: 'paynow', reference: '', mode: cfg.card_payments ? 'card' : 'transfer' })} className="p-3 rounded-xl border border-[#DCE1DC] text-left hover:border-brand-600"><div className="text-xl font-extrabold tabular">{money(p, cur)}</div></button>)}
           </div>
-          <Button className="w-full mt-3" onClick={() => setTop({ amount: lo, method: 'paynow', reference: '' })}>Other amount</Button>
+          <Button className="w-full mt-3" onClick={() => setTop({ amount: lo, method: 'paynow', reference: '', mode: cfg.card_payments ? 'card' : 'transfer' })}>Other amount</Button>
           <p className="text-xs text-mut mt-3">Paying cash? Hand it to your account manager. They will credit your wallet and it will show here.</p>
         </Card>
         {w.data.pending_requests.length > 0 && (
@@ -282,16 +304,26 @@ function WalletPage() {
           <Pager data={tx.data} page={page} setPage={setPage} />
         </Card>
       </div>
-      <Modal open={!!top} onClose={() => setTop(null)} title="Top up wallet" footer={<><Button onClick={() => setTop(null)}>Cancel</Button><Button variant="primary" busy={busy} onClick={submit}>Submit top-up</Button></>}>
+      <Modal open={!!top} onClose={() => setTop(null)} title="Top up wallet" footer={<><Button onClick={() => setTop(null)}>Cancel</Button><Button variant="primary" busy={busy} onClick={submit}>{top?.mode === 'card' ? `Pay ${money(top.amount || 0, cur)}` : 'Submit top-up'}</Button></>}>
         {top && (
           <div className="space-y-4">
             <Field label={`Amount (${cur})`}><Input type="number" min={lo} max={hi} step="0.01" value={top.amount} onChange={(e) => setTop({ ...top, amount: e.target.value })} /></Field>
+            {cfg.card_payments && (
+              <div className="grid grid-cols-2 gap-2">
+                {[['card', 'Pay now online', cur === 'MYR' ? 'Card, FPX, GrabPay · instant' : 'Card, PayNow, GrabPay · instant'], ['transfer', 'Already transferred', 'Enter your reference']].map(([m, t, sub]) => (
+                  <button key={m} type="button" onClick={() => setTop({ ...top, mode: m })} className={cx('p-3 rounded-xl text-left', top.mode === m ? 'border-2 border-brand-600 bg-brand-50' : 'border border-[#DCE1DC]')}>
+                    <b className="text-sm flex items-center gap-1.5">{m === 'card' && <CreditCard className="size-4 text-brand-700" />}{t}</b><span className="block text-xs text-mut mt-0.5">{sub}</span>
+                  </button>))}
+              </div>
+            )}
+            {top.mode === 'card' ? <p className="text-[13px] text-mut">You'll pay on Stripe's secure page. Your wallet is credited automatically as soon as the payment goes through.</p> : <>
             <Field label="Paid by"><Select value={top.method} onChange={(e) => setTop({ ...top, method: e.target.value })}><option value="paynow">{cur === 'MYR' ? 'DuitNow' : 'PayNow'}</option><option value="bank_transfer">Bank transfer</option></Select></Field>
             <div className="rounded-xl bg-brand-50 p-4 text-sm">
               <div className="font-semibold mb-1">How to pay</div>
               <ol className="list-decimal ml-4 text-[13px] space-y-1 text-[#3D4A42]"><li>Transfer {money(top.amount || 0, cur)} by {cur === 'MYR' ? 'DuitNow' : 'PayNow'} to our company account.</li><li>Enter the transaction reference below.</li><li>We credit your wallet once the payment is matched.</li></ol>
             </div>
             <Field label="Payment reference" required><Input value={top.reference} onChange={(e) => setTop({ ...top, reference: e.target.value })} placeholder="e.g. PN-7731902" /></Field>
+            </>}
           </div>
         )}
       </Modal>

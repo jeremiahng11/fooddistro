@@ -153,7 +153,7 @@ class Order(models.Model):
         WALLET = "wallet", "Prepaid wallet"
         PAY_AT_PICKUP = "pay_at_pickup", "Pay at pickup / on delivery"
         BANK_TRANSFER = "bank_transfer", "PayNow / bank transfer"
-        GATEWAY = "gateway", "Online payment"
+        GATEWAY = "gateway", "Card / PayNow online"
 
     class PaymentStatus(models.TextChoices):
         UNPAID = "unpaid"

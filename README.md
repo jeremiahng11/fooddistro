@@ -118,6 +118,7 @@ To add a gateway (e.g. HitPay or Stripe for PayNow, DuitNow/FPX and cards): add 
 
 ## Notes
 
+- **Stripe payments**: webstore customers pay online at checkout (card, PayNow, GrabPay, FPX); resellers top up their wallet by card instantly. Unpaid checkouts release stock after 30 minutes; cancelled paid orders are refunded automatically. Set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` (see DEPLOY.md step 5).
 - **Product photos** are uploaded in Admin › Items (up to 12 per item, drag & drop or phone camera, JPG/PNG/WebP/HEIC). They're resized to WebP (1600 px + 480 px thumbnail) and stored **in PostgreSQL** (`core_utils/dbstorage.py`), so they survive every Render deploy, work across several instances and are included in database backups. They're served from `/media/…` with year-long cache headers (file names are content hashes). If the catalogue grows to many thousands of photos, switch `STORAGES["default"]` to S3/Cloudflare R2; nothing else changes.
 - The audit trail is append-only in the app. `GET /api/admin/audit/verify` (the **Verify integrity** button) walks the hash chain and reports the first altered row if anyone edits the table directly.
 - Django's built-in admin is at `/django-admin/` for super admins (emergency use).

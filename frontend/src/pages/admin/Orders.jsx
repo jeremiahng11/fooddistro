@@ -47,6 +47,8 @@ export function OrderDrawer({ id, onClose, onChanged }) {
             {o.fulfilment === 'delivery' && <div className="col-span-2"><div className="text-xs text-mut">Deliver to</div><div className="whitespace-pre-line">{o.delivery_address}</div></div>}
             {o.notes && <div className="col-span-2"><div className="text-xs text-mut">Notes</div>{o.notes}</div>}
             {o.voucher_code && <div><div className="text-xs text-mut">Voucher</div><b className="font-mono">{o.voucher_code}</b></div>}
+            <div><div className="text-xs text-mut">Payment</div>{o.payment_method_label} · <b>{o.payment_status}</b>
+              {o.payment_reference?.startsWith('pi_') && <div><a className="text-xs text-brand-700 underline" target="_blank" rel="noreferrer" href={`https://dashboard.stripe.com/payments/${o.payment_reference}`}>View in Stripe</a></div>}</div>
           </div>
           <OrderLines o={o} />
           {o.payment_status === 'unpaid' && o.status !== 'cancelled' && <Button onClick={() => setPaid('')}>Record payment received</Button>}
@@ -54,7 +56,7 @@ export function OrderDrawer({ id, onClose, onChanged }) {
       )}
       <Modal open={cancel !== null} onClose={() => setCancel(null)} title={`Cancel ${o?.number}`}
         footer={<><Button onClick={() => setCancel(null)}>Keep order</Button><Button variant="danger" busy={busy} disabled={!cancel?.trim()} onClick={() => act('cancelled', cancel)}>Cancel order</Button></>}>
-        <p className="text-sm text-mut mb-3">Reserved stock goes back on sale.{o?.channel === 'b2b' && o?.payment_status === 'paid' ? ' The reseller\'s wallet is refunded automatically.' : ''}</p>
+        <p className="text-sm text-mut mb-3">Reserved stock goes back on sale.{o?.channel === 'b2b' && o?.payment_status === 'paid' ? ' The reseller\'s wallet is refunded automatically.' : ''}{o?.payment_method === 'gateway' && o?.payment_status === 'paid' ? ' The customer is refunded in full through Stripe.' : ''}</p>
         <Field label="Reason" required><Textarea value={cancel || ''} onChange={(e) => setCancel(e.target.value)} /></Field>
       </Modal>
       <Modal open={paid !== null} onClose={() => setPaid(null)} title="Record payment" footer={<><Button onClick={() => setPaid(null)}>Cancel</Button><Button variant="primary" busy={busy} onClick={markPaid}>Mark paid</Button></>}>

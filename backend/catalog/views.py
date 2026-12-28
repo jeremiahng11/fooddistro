@@ -43,6 +43,7 @@ def site_config(request):
         data = {
             "brand_name": cfg.brand_name,
             "google_client_id": settings.GOOGLE_CLIENT_ID,
+            "card_payments": bool(settings.STRIPE_SECRET_KEY),
             "currencies": {"SGD": {"symbol": "S$", "country": "SG"}, "MYR": {"symbol": "RM", "country": "MY"}},
             "delivery": {"SGD": {"fee": str(cfg.delivery_fee_sgd), "free_above": str(cfg.free_delivery_sgd)},
                          "MYR": {"fee": str(cfg.delivery_fee_myr), "free_above": str(cfg.free_delivery_myr)}},

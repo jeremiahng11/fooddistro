@@ -47,7 +47,20 @@ def shop_quote(request):
 @permission_classes([IsCustomer])
 def shop_checkout(request):
     order = checkout.place(request, request.data, "b2c")
-    return Response(OrderSerializer(Order.objects.prefetch_related("lines").get(pk=order.pk)).data, status=201)
+    data = None
+    if order.payment_method == "gateway":
+        from payments import service as stripe_pay
+        try:
+            p = stripe_pay.start_order_payment(request, order)
+        except BusinessError:
+            # Couldn't reach Stripe: don't leave stock tied up in an unpayable order.
+            checkout.set_status(request, order.pk, "cancelled", "Online payment could not be started")
+            raise
+        data = OrderSerializer(Order.objects.prefetch_related("lines").get(pk=order.pk)).data
+        data["payment_url"] = p.url
+    else:
+        data = OrderSerializer(Order.objects.prefetch_related("lines").get(pk=order.pk)).data
+    return Response(data, status=201)
 
 
 class ShopOrderViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
@@ -60,6 +73,23 @@ class ShopOrderViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewset
     def get_queryset(self):
         qs = _orders_qs().filter(customer=self.request.user, channel="b2c")
         return qs.prefetch_related("lines") if self.action == "retrieve" else qs
+
+    def retrieve(self, request, *args, **kwargs):
+        o = self.get_object()
+        if o.status == "pending_payment" and o.payment_method == "gateway":
+            from payments import service as stripe_pay
+            stripe_pay.sync_order(o)           # in case Stripe's webhook hasn't arrived yet
+        return Response(OrderSerializer(Order.objects.prefetch_related("lines").get(pk=o.pk)).data)
+
+    @action(detail=True, methods=["post"])
+    def pay(self, request, number=None):
+        """Get a Stripe payment page for an order still awaiting online payment."""
+        from payments import service as stripe_pay
+        o = self.get_object()
+        stripe_pay.sync_order(o)
+        o.refresh_from_db()
+        p = stripe_pay.start_order_payment(request, o)
+        return Response({"payment_url": p.url})
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, number=None):

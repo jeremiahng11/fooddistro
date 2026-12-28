@@ -15,3 +15,4 @@ qrcode==8.3.1
 reportlab==5.2.0
 pillow==13.0.0
 pillow-heif==1.9.0
+stripe==17.2.0

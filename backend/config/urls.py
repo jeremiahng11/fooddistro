@@ -1,3 +1,4 @@
+from payments.views import stripe_webhook
 from django.conf import settings
 from django.contrib import admin
 from django.db import connection
@@ -56,6 +57,7 @@ def spa(request, *args, **kwargs):
 
 api = [
     path("health", health),
+    path("payments/stripe/webhook", stripe_webhook),
     path("config", cat.site_config),
     # auth
     path("auth/login", acc.login),
@@ -78,6 +80,7 @@ api = [
     path("partner/checkout", sales.partner_checkout),
     path("partner/wallet", wal.partner_wallet),
     path("partner/wallet/topup", wal.partner_topup),
+    path("partner/wallet/topup-card", wal.partner_topup_card),
     path("partner/wallet/alert", wal.partner_wallet_alert),
     path("partner/", include(partner_router.urls)),
     # admin console

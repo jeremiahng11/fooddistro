@@ -110,6 +110,15 @@ def partner_topup(request):
     return Response(RequestSerializer(req).data, status=201)
 
 
+@api_view(["POST"])
+@permission_classes([IsReseller])
+def partner_topup_card(request):
+    """Top up instantly by card / PayNow through Stripe; credited when Stripe confirms payment."""
+    from payments import service as stripe_pay
+    p = stripe_pay.start_topup(request, service.wallet_for(request.user.reseller), request.data.get("amount") or 0)
+    return Response({"payment_url": p.url}, status=201)
+
+
 @api_view(["PATCH"])
 @permission_classes([IsReseller])
 def partner_wallet_alert(request):

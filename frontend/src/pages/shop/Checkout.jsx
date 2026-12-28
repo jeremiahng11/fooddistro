@@ -1,4 +1,4 @@
-import { Check, Home, Package, Store, Ticket, Truck } from 'lucide-react'
+import { Check, CreditCard, Home, Package, Store, Ticket, Truck } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { FoodTile } from '../../components/bits'
@@ -29,7 +29,7 @@ export default function Checkout() {
   const nav = useNavigate()
   const [form, setForm] = useState({
     contact_name: user ? `${user.first_name} ${user.last_name}`.trim() : '', contact_phone: user?.phone || '',
-    delivery_address: user?.default_address || '', slot: '', notes: '', payment_method: 'pay_at_pickup',
+    delivery_address: user?.default_address || '', slot: '', notes: '', payment_method: cfg.card_payments ? 'gateway' : 'pay_at_pickup',
   })
   const [code, setCode] = useState('')
   const [voucher, setVoucher] = useState('')
@@ -67,10 +67,12 @@ export default function Checkout() {
     setBusy(true)
     try {
       const o = await api('/shop/checkout', { method: 'POST', body: { ...body, ...form, voucher_code: voucher } })
-      setPlaced(o.number)
       cart.clear()
+      if (o.payment_url) { window.location.assign(o.payment_url); return }   // Stripe's secure payment page
+      setPlaced(o.number)
       toast('Order placed!')
-    } catch (e) { toast(e.message, 'error') } finally { setBusy(false) }
+      setBusy(false)
+    } catch (e) { toast(e.message, 'error'); setBusy(false) }
   }
   const cur = cart.currency
   const fee = cfg.delivery[cur]
@@ -118,6 +120,7 @@ export default function Checkout() {
         <Card className="p-5">
           <div className="font-bold mb-3">Payment</div>
           <div className="flex flex-col sm:flex-row gap-3">
+            {cfg.card_payments && <Opt active={form.payment_method === 'gateway'} onClick={() => setForm((f) => ({ ...f, payment_method: 'gateway' }))} icon={CreditCard} title="Pay online now" sub={cur === 'MYR' ? 'Card, FPX or GrabPay' : 'Card, PayNow or GrabPay'} />}
             <Opt active={form.payment_method === 'pay_at_pickup'} onClick={() => setForm((f) => ({ ...f, payment_method: 'pay_at_pickup' }))} icon={Store} title={cart.fulfilment === 'pickup' ? 'Pay at pickup' : 'Pay on delivery'} sub="Cash, card or PayNow" />
             <Opt active={form.payment_method === 'bank_transfer'} onClick={() => setForm((f) => ({ ...f, payment_method: 'bank_transfer' }))} icon={Check} title={cur === 'MYR' ? 'DuitNow / bank transfer' : 'PayNow / bank transfer'} sub="We confirm once received" />
           </div>
@@ -156,7 +159,8 @@ export default function Checkout() {
           <div className="flex justify-between items-baseline border-t border-dashed border-[#D5DBD6] pt-3"><b className="text-[16px]">Total</b><b className="text-2xl tabular">{money(quote?.total ?? cart.subtotal, cur)}</b></div>
           {quote && Number(quote.tax) > 0 && <div className="text-xs text-mut text-right">{quote.tax_included ? 'Includes' : 'Plus'} {cur === 'MYR' ? 'SST' : 'GST'} {money(quote.tax, cur)}</div>}
         </div>
-        <Button variant="primary" size="lg" className="w-full mt-5" busy={busy} disabled={!!qErr || !quote} onClick={place}>Place order · {money(quote?.total ?? cart.subtotal, cur)}</Button>
+        <Button variant="primary" size="lg" className="w-full mt-5" busy={busy} disabled={!!qErr || !quote} onClick={place}>{form.payment_method === 'gateway' ? 'Continue to payment' : 'Place order'} · {money(quote?.total ?? cart.subtotal, cur)}</Button>
+        {form.payment_method === 'gateway' && <p className="text-xs text-mut mt-2 text-center">You'll pay securely on Stripe. Items are held for 30 minutes.</p>}
       </Card>
     </div>
   )

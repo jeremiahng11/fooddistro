@@ -33,6 +33,10 @@ services:
         sync: false
       - key: GOOGLE_CLIENT_ID     # optional: customer Google sign-in. Leave empty to hide the button.
         sync: false
+      - key: STRIPE_SECRET_KEY    # optional: Stripe secret key (sk_live_… / sk_test_…). Empty hides "Pay online".
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET  # optional: signing secret of the Stripe webhook (whsec_…)
+        sync: false
       # ---- preset, change any time under Environment ----
       - key: SEED_DEMO            # "1" = load demo products, locations, resellers & orders on first deploy
         value: "0"
