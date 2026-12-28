@@ -5,7 +5,7 @@ let loader = null
 function loadGis() {
   loader ??= new Promise((resolve, reject) => {
     const s = document.createElement('script')
-    s.src = 'https://accounts.google.com/gsi/client'
+    s.src = 'https://accounts.google.com/gsi/client?hl=en'
     s.async = true
     s.onload = resolve
     s.onerror = reject
@@ -28,7 +28,7 @@ export default function GoogleButton({ onCredential, text = 'continue_with' }) {
     loadGis().then(() => {
       if (!alive || !ref.current) return
       window.google.accounts.id.initialize({ client_id: clientId, callback: (r) => cb.current(r.credential), ux_mode: 'popup' })
-      window.google.accounts.id.renderButton(ref.current, { theme: 'outline', size: 'large', text, shape: 'rectangular', width: Math.min(ref.current.offsetWidth || 360, 400) })
+      window.google.accounts.id.renderButton(ref.current, { locale: 'en', theme: 'outline', size: 'large', text, shape: 'rectangular', width: Math.min(ref.current.offsetWidth || 360, 400) })
     }).catch(() => setFailed(true))
     return () => { alive = false }
   }, [clientId, text])
