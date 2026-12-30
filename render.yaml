@@ -2,13 +2,13 @@
 # Render Dashboard > New > Blueprint > select jeremiahng11/fooddistro. See DEPLOY.md for the steps.
 #
 # Creates (all in Singapore):
-#   fooddistro        web service: Docker image with the Django API + React PWA
+#   myfooddistro      web service: Docker image with the Django API + React PWA (https://myfooddistro.onrender.com)
 #   fooddistro-db     PostgreSQL 16
 #   fooddistro-cache  Key Value (Redis) for caching and rate limits
 
 services:
   - type: web
-    name: fooddistro
+    name: myfooddistro            # also sets the address: myfooddistro.onrender.com (if the name is free)
     runtime: docker
     plan: standard              # 1 CPU, handles the 200-concurrent-user test. "pro" = 2 CPU for bigger peaks.
     region: singapore
