@@ -76,7 +76,7 @@ How it behaves:
 ## 6. Custom domain (optional)
 
 1. `fooddistro` → **Settings → Custom Domains → Add**, e.g. `shop.yourdomain.com`.
-2. Add the DNS record Render shows (CNAME to `fooddistro.onrender.com`) at your DNS provider. Render issues the HTTPS certificate automatically.
+2. Add the DNS record Render shows at your DNS provider: for a subdomain, a CNAME pointing to your service's own `.onrender.com` address (e.g. `fooddistro-judr.onrender.com`; copy it from Render, don't guess); for a root domain, the A record Render gives. Then click **Verify**. Render issues the HTTPS certificate automatically.
 3. **Environment** → `ALLOWED_HOSTS` → `shop.yourdomain.com` (comma-separate several) → save.
 4. If you use Google sign-in, add the new domain to the Google OAuth client's JavaScript origins.
 5. If you use Stripe, change the webhook URL in Stripe to the new domain.
