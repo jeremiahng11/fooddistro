@@ -325,16 +325,31 @@ class ResellerViewSet(AuditedModelViewSet):
             data["login"] = self._login_details(u, pw)
         return Response(data)
 
-    @action(detail=True, methods=["post"], url_path=r"users/(?P<user_id>\d+)/reset-password")
-    def reset_password(self, request, pk=None, user_id=None):
-        """Give a login a new one-time password; they choose their own at next sign-in."""
+    @action(detail=True, methods=["post"], url_path=r"users/(?P<user_id>\d+)/(?:reset|set)-password")
+    def set_password(self, request, pk=None, user_id=None):
+        """Admin resets or sets a partner login's password.
+
+        - no password given: a one-time password is generated
+        - password given: that password is used
+        - must_change (default true): they must choose their own at next sign-in
+        Either way the old password stops working and they're signed out everywhere.
+        """
         u = self.get_object().users.get(pk=user_id)
-        pw = generate_password()
-        u.set_password(pw)
-        u.must_change_password = True
-        u.save(update_fields=["password", "must_change_password"])   # also signs them out everywhere
-        audit.log(request, "reseller.user_password_reset", u, summary=f"one-time password generated for {u.email}")
-        return Response({**ResellerUserSerializer(u).data, "login": self._login_details(u, pw)})
+        typed = (request.data.get("password") or "").strip()
+        must_change = str(request.data.get("must_change", "true")).lower() not in ("false", "0", "no")
+        if not typed:
+            must_change = True                      # a generated password is always one-time
+        pw = typed or generate_password()
+        validate_password(pw, u)
+        u.set_password(pw)                          # bumps the password version: signed out everywhere
+        u.must_change_password = must_change
+        u.save(update_fields=["password", "must_change_password"])
+        audit.log(request, "reseller.user_password_set" if typed else "reseller.user_password_reset", u,
+                  summary=f"{'password set by admin' if typed else 'one-time password generated'} for {u.email}"
+                          + (" · must change at next sign-in" if must_change else ""),
+                  after={"must_change_password": must_change})
+        return Response({**ResellerUserSerializer(u).data,
+                         "login": {**self._login_details(u, pw), "one_time": must_change}})
 
 
 class CustomerViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.UpdateModelMixin,

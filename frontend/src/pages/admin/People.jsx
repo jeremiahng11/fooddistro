@@ -1,7 +1,7 @@
 import { ChevronLeft, KeyRound, Plus, Shield, Store, Trash2, UserPlus, Users } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Badge, Button, Card, Checkbox, Empty, Field, Input, Loading, Modal, PageHeader, Pager, SearchInput, Select, Table, Tabs, Textarea, Toggle, toast } from '../../components/ui'
+import { Badge, Button, Card, Checkbox, Empty, Field, Input, Loading, Modal, PageHeader, Pager, SearchInput, Select, Table, Tabs, Textarea, Toggle, cx, toast } from '../../components/ui'
 import { api } from '../../lib/api'
 import { LoginDetailsModal } from '../../components/Passwords'
 import { useAuth } from '../../lib/auth'
@@ -134,6 +134,7 @@ export function ResellerDetail() {
   const [edit, setEdit] = useState(null)
   const [userForm, setUserForm] = useState(null)
   const [login, setLogin] = useState(null)
+  const [pwFor, setPwFor] = useState(null)
   const [ruleForm, setRuleForm] = useState(null)
   const [busy, setBusy] = useState(false)
   const [q, setQ] = useState('')
@@ -157,11 +158,15 @@ export function ResellerDetail() {
       if (res.login) setLogin(res.login)
     } catch (e) { toast(e.message, 'error') } finally { setBusy(false) }
   }
-  const resetPw = async () => {
-    if (!confirm(`Give ${userForm.email} a new one-time password? Their current password stops working.`)) return
+  const savePw = async () => {
     setBusy(true)
-    try { const res = await api(`/admin/resellers/${id}/users/${userForm.id}/reset-password`, { method: 'POST' }); setUserForm(null); users.reload(); setLogin(res.login) } catch (e) { toast(e.message, 'error') } finally { setBusy(false) }
+    try {
+      const body = pwFor.mode === 'type' ? { password: pwFor.password, must_change: pwFor.must_change } : {}
+      const res = await api(`/admin/resellers/${id}/users/${pwFor.user.id}/set-password`, { method: 'POST', body })
+      setPwFor(null); setUserForm(null); users.reload(); setLogin(res.login)
+    } catch (e) { toast(e.message, 'error') } finally { setBusy(false) }
   }
+  const openPw = (u) => setPwFor({ user: u, mode: 'generate', password: '', must_change: true, show: false })
   const saveRule = async () => {
     setBusy(true)
     try { await api('/admin/price-rules', { method: 'POST', body: { ...ruleForm, reseller: Number(id) } }); setRuleForm(null); rules.reload(); toast('Price saved') } catch (e) { toast(e.message, 'error') } finally { setBusy(false) }
@@ -205,7 +210,8 @@ export function ResellerDetail() {
           <Table rows={users.data} onRowClick={(u) => setUserForm({ ...u, password: '', own: false })} columns={[
             { label: 'Name', render: (u) => <b>{u.first_name} {u.last_name}</b> }, { label: 'Email', key: 'email' }, { label: 'Role', render: (u) => u.reseller_title || '—' },
             { label: 'Last sign-in', render: (u) => u.last_login ? dateTime(u.last_login) : <span className="text-mut">Never</span> },
-            { label: 'Password', render: (u) => u.must_change_password ? <Badge color="amber">One-time, not changed yet</Badge> : <Badge color="green">Set by them</Badge> },
+            { label: 'Password', render: (u) => u.must_change_password ? <Badge color="amber">Must change at next sign-in</Badge> : <Badge color="green">Active</Badge> },
+            { label: '', align: 'right', render: (u) => <Button size="sm" icon={KeyRound} onClick={(e) => { e.stopPropagation(); openPw(u) }}>Password</Button> },
             { label: 'Status', render: (u) => <Badge color={u.is_active ? 'green' : 'red'}>{u.is_active ? 'Active' : 'Disabled'}</Badge> }]} />
         </Card>
       )}
@@ -232,13 +238,31 @@ export function ResellerDetail() {
             <Field label="Email" className="col-span-2"><Input type="email" value={userForm.email} onChange={(e) => setUserForm({ ...userForm, email: e.target.value })} /></Field>
             <Field label="Role in store"><Input value={userForm.reseller_title} onChange={(e) => setUserForm({ ...userForm, reseller_title: e.target.value })} placeholder="Owner, Buyer, Cashier" /></Field>
             {userForm.id
-              ? <div><div className="text-[13px] font-semibold mb-1.5">Password</div><Button onClick={resetPw} busy={busy}>Reset password</Button><div className="text-xs text-mut mt-1">They choose their own at next sign-in</div></div>
+              ? <div><div className="text-[13px] font-semibold mb-1.5">Password</div><Button icon={KeyRound} onClick={() => openPw(userForm)}>Reset or set password</Button></div>
               : <div className="col-span-2"><PasswordChoice value={userForm} onChange={setUserForm} /></div>}
             {userForm.id && <Field label="Status"><div className="h-10 flex items-center gap-2"><Toggle checked={userForm.is_active} onChange={(v) => setUserForm({ ...userForm, is_active: v })} /><span className="text-sm">{userForm.is_active ? 'Can sign in' : 'Disabled'}</span></div></Field>}
           </div>
         )}
       </Modal>
       <LoginDetailsModal login={login} company={d.company_name} onClose={() => setLogin(null)} />
+      <Modal open={!!pwFor} onClose={() => setPwFor(null)} title={pwFor ? `Password for ${pwFor.user.email}` : ''}
+        footer={<><Button onClick={() => setPwFor(null)}>Cancel</Button><Button variant="primary" busy={busy} disabled={pwFor?.mode === 'type' && (pwFor.password || '').length < 8} onClick={savePw}>{pwFor?.mode === 'type' ? 'Set password' : 'Generate password'}</Button></>}>
+        {pwFor && (
+          <div className="space-y-3">
+            <p className="text-sm text-mut">Their current password stops working and they're signed out on every device.</p>
+            {[['generate', 'Generate a one-time password', 'They choose their own password when they next sign in'], ['type', 'Set a password myself', 'Type the password to give them']].map(([m, t, sub]) => (
+              <button key={m} type="button" onClick={() => setPwFor({ ...pwFor, mode: m })} className={cx('w-full p-3 rounded-xl text-left', pwFor.mode === m ? 'border-2 border-brand-600 bg-brand-50' : 'border border-[#DCE1DC]')}>
+                <b className="text-sm">{t}</b><span className="block text-xs text-mut mt-0.5">{sub}</span>
+              </button>))}
+            {pwFor.mode === 'type' && <>
+              <Field label="New password" hint="At least 8 characters, not too common">
+                <div className="flex gap-2"><Input type={pwFor.show ? 'text' : 'password'} autoComplete="new-password" value={pwFor.password} onChange={(e) => setPwFor({ ...pwFor, password: e.target.value })} />
+                  <Button onClick={() => setPwFor({ ...pwFor, show: !pwFor.show })}>{pwFor.show ? 'Hide' : 'Show'}</Button></div>
+              </Field>
+              <Checkbox checked={pwFor.must_change} onChange={(v) => setPwFor({ ...pwFor, must_change: v?.target ? v.target.checked : v })} label="Ask them to choose their own password at next sign-in (recommended)" />
+            </>}
+          </div>)}
+      </Modal>
       <RuleModal form={ruleForm} setForm={setRuleForm} currency={d.currency} busy={busy} onSave={saveRule} />
       <OrderDrawer id={openOrder} onClose={() => setOpenOrder(null)} />
     </div>

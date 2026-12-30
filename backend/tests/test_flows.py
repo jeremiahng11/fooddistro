@@ -325,3 +325,25 @@ def test_every_api_call_is_logged(admin_c, partner_c):
         w.path = "/x"; w.save()
     # the reseller can't read the log
     assert partner_c.get("/api/admin/api-log").status_code == 403
+
+
+def test_admin_sets_partner_password(admin_c):
+    u = User.objects.get(email="orders@ahsengmart.example")
+    rid = u.reseller_id
+    url = f"/api/admin/resellers/{rid}/users/{u.id}/set-password"
+    # too weak is refused
+    assert admin_c.post(url, {"password": "12345"}, format="json").status_code == 400
+    # admin types a password and lets them keep it
+    r = admin_c.post(url, {"password": "Shop-Counter-2027", "must_change": False}, format="json")
+    assert r.status_code == 200 and r.data["must_change_password"] is False and r.data["login"]["one_time"] is False
+    t = APIClient().post("/api/auth/login", {"email": u.email, "password": "Shop-Counter-2027", "portal": "partner"}, format="json")
+    assert t.status_code == 200 and t.data["user"]["must_change_password"] is False
+    c = APIClient(); c.credentials(HTTP_AUTHORIZATION="Bearer " + t.data["access"])
+    assert c.get("/api/partner/dashboard").status_code == 200
+    # admin sets another one that must be changed: the old session is signed out
+    r = admin_c.post(url, {"password": "Temp-Counter-2027"}, format="json")
+    assert r.data["must_change_password"] is True
+    assert c.get("/api/partner/dashboard").status_code == 401
+    assert not AuditEvent.objects.filter(summary__contains="Counter-2027").exists()
+    e = AuditEvent.objects.filter(action="reseller.user_password_set").first()
+    assert e and "must change" in e.summary
